@@ -8,6 +8,7 @@ export interface IStudyMember {
   username: Username;
   passwordHash: string;
   passwordChangedAt: Date; // tokens issued for an earlier password are rejected
+  createdAt?: Date;
 }
 
 export interface IStudyEntry {
@@ -16,6 +17,8 @@ export interface IStudyEntry {
   dsa: DsaMark | null;
   topics: string[]; // extra study, never affects the DSA mark
   hours: number | null;
+  firstMarkedAt?: Date; // server time of the first mark; decides if the day was on time
+  createdAt?: Date;
 }
 
 const memberSchema = new Schema<IStudyMember>(
@@ -35,6 +38,8 @@ const entrySchema = new Schema<IStudyEntry>(
     dsa: { type: String, enum: [...DSA_MARKS, null], default: null },
     topics: { type: [String], default: [] },
     hours: { type: Number, min: 0, max: 24, default: null },
+    // No default: $min must be able to set it, and a stored null would sort before any date.
+    firstMarkedAt: { type: Date },
   },
   { timestamps: true, versionKey: false },
 );

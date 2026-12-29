@@ -271,7 +271,8 @@ export const studySyncPaths = {
           ],
           penalty: {
             perClown: 10,
-            members: [{ username: 'aditya', clowns: 0, amount: 0 }],
+            perMissed: 20,
+            members: [{ username: 'aditya', clowns: 0, missed: 0, amount: 0 }],
             owesMost: [],
           },
           hoursTrend: [{ date: '2026-12-29', aditya: 2.5, priyanka: null, anushka: null }],

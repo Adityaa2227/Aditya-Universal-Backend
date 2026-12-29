@@ -62,6 +62,7 @@ beforeEach(() => {
   vi.spyOn(StudyMember, 'createIndexes').mockResolvedValue(undefined as never);
   vi.spyOn(StudyPushSubscription, 'createIndexes').mockResolvedValue(undefined as never);
   vi.spyOn(StudyEntry, 'find').mockImplementation((() => query(marked)) as never);
+  vi.spyOn(StudyEntry, 'findOne').mockImplementation((() => query(null)) as never);
   vi.spyOn(StudyEntry, 'findOneAndUpdate').mockImplementation((() =>
     query({ topics: ['SQL'] })) as never);
   vi.spyOn(StudyVapidKeys, 'updateOne').mockResolvedValue({} as never);

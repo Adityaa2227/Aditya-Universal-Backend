@@ -81,9 +81,17 @@ export class StudySyncService {
     if (date > todayInIndia() && (input.dsa != null || input.hours != null)) {
       throw AppError.badRequest('You can’t mark or log hours for a future date');
     }
+    // When the day was first marked, by the server's clock. $min keeps the earliest, so
+    // clearing and marking again can't make a late day look on time. An entry marked before
+    // this was recorded keeps the time it was created.
+    const before = await StudyEntry.findOne({ member, date })
+      .select('dsa firstMarkedAt createdAt')
+      .lean();
+    const firstMarkedAt = before?.dsa ? before.createdAt : input.dsa ? new Date() : undefined;
+
     const entry = await StudyEntry.findOneAndUpdate(
       { member, date },
-      { $set: input },
+      { $set: input, ...(firstMarkedAt ? { $min: { firstMarkedAt } } : {}) },
       { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
     )
       .select(ENTRY_FIELDS)
@@ -125,8 +133,13 @@ export class StudySyncService {
     const today = todayInIndia();
     // All history (three people, one row a day) because streaks cross month boundaries.
     const entries = await StudyEntry.find({ date: { $lte: today } })
-      .select(ENTRY_FIELDS)
+      .select(`${ENTRY_FIELDS} firstMarkedAt createdAt`)
       .lean();
-    return buildSummary(entries, requested ?? today.slice(0, 7), today);
+    const accounts = await StudyMember.find().select('username createdAt').lean();
+    // The study day each member signed up: nobody pays for days before that.
+    const joined = Object.fromEntries(
+      accounts.map((a) => [a.username, todayInIndia(a.createdAt)]),
+    ) as Partial<Record<Username, string>>;
+    return buildSummary(entries, requested ?? today.slice(0, 7), today, joined);
   }
 }

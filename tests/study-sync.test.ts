@@ -37,9 +37,14 @@ beforeEach(() => {
   vi.spyOn(StudyMember, 'findOne').mockImplementation(((filter: Row) =>
     query({ username: filter.username, passwordHash, passwordChangedAt: CHANGED })) as never);
   vi.spyOn(StudyEntry, 'find').mockImplementation((() => query(entries)) as never);
+  vi.spyOn(StudyMember, 'find').mockImplementation((() => query([])) as never);
+  vi.spyOn(StudyEntry, 'findOne').mockImplementation(((filter: Row) =>
+    query(
+      entries.find((e) => e.member === filter.member && e.date === filter.date) ?? null,
+    )) as never);
   vi.spyOn(StudyEntry, 'findOneAndUpdate').mockImplementation(((
     filter: Row,
-    update: { $set: Row },
+    update: { $set: Row; $min?: { firstMarkedAt: Date } },
   ) => {
     let row = entries.find((e) => e.member === filter.member && e.date === filter.date);
     if (!row) {
@@ -47,6 +52,10 @@ beforeEach(() => {
       entries.push(row);
     }
     Object.assign(row, update.$set);
+    const stamp = update.$min?.firstMarkedAt;
+    if (stamp && (!row.firstMarkedAt || stamp < (row.firstMarkedAt as Date))) {
+      row.firstMarkedAt = stamp;
+    }
     return query(row);
   }) as never);
 });
@@ -266,6 +275,30 @@ describe('entries', () => {
     expect((await patch('aditya', date, body)).status).toBe(400);
   });
 
+  it('records the first mark by the server’s clock, and keeps it', async () => {
+    await patch('aditya', '2026-01-05', { topics: ['AI'] });
+    expect(entries[0].firstMarkedAt).toBeUndefined();
+
+    await patch('aditya', '2026-01-05', { dsa: 'fire' });
+    const first = entries[0].firstMarkedAt;
+    expect(first).toBeInstanceOf(Date);
+
+    await patch('aditya', '2026-01-05', { dsa: null });
+    await new Promise((resolve) => setTimeout(resolve, 3));
+    await patch('aditya', '2026-01-05', { dsa: 'clown' });
+    expect(entries[0].firstMarkedAt).toEqual(first);
+
+    const forged = { dsa: 'fire', firstMarkedAt: '2026-01-05T06:00:00Z' };
+    expect((await patch('aditya', '2026-01-06', forged)).status).toBe(400);
+  });
+
+  it('keeps the creation time of a mark saved before this was recorded', async () => {
+    const createdAt = new Date('2026-01-05T12:00:00Z');
+    entries = [{ member: 'aditya', date: '2026-01-05', dsa: 'fire', topics: [], createdAt }];
+    await patch('aditya', '2026-01-05', { dsa: null });
+    expect(entries[0].firstMarkedAt).toEqual(createdAt);
+  });
+
   it('allows planning topics for a future date', async () => {
     expect((await patch('aditya', '2999-01-01', { topics: ['AI'] })).status).toBe(200);
   });
@@ -356,34 +389,6 @@ describe('summary', () => {
     expect(empty.members[0].consistency).toBe(0);
   });
 
-  it('counts ₹10 per clown day in the month, and nothing for unlogged days', () => {
-    expect(summary.penalty).toEqual({
-      perClown: 10,
-      members: [
-        { username: 'aditya', clowns: 0, amount: 0 },
-        { username: 'priyanka', clowns: 1, amount: 10 },
-        { username: 'anushka', clowns: 0, amount: 0 },
-      ],
-      owesMost: ['priyanka'],
-    });
-  });
-
-  it('lists everyone tied for most, and starts each month from zero', () => {
-    const days = [
-      entry('aditya', '2026-01-30', 'clown'),
-      entry('aditya', '2026-02-01', 'clown'),
-      entry('anushka', '2026-02-02', 'clown'),
-    ];
-    expect(buildSummary(days, '2026-02', '2026-02-02').penalty.owesMost).toEqual([
-      'aditya',
-      'anushka',
-    ]);
-    expect(buildSummary(days, '2026-03', '2026-03-01').penalty.owesMost).toEqual([]);
-    // Correcting the day corrects the count.
-    days[1] = entry('aditya', '2026-02-01', 'fire');
-    expect(buildSummary(days, '2026-02', '2026-02-02').penalty.members[0].amount).toBe(0);
-  });
-
   it('builds the hours trend up to today', () => {
     expect(summary.hoursTrend).toEqual([
       { date: '2026-02-01', aditya: 2, priyanka: 4, anushka: 5 },
@@ -396,5 +401,68 @@ describe('summary', () => {
       { topic: 'AI', total: 3, byMember: { aditya: 0, priyanka: 2, anushka: 1 } },
       { topic: 'SQL', total: 2, byMember: { aditya: 1, priyanka: 1, anushka: 0 } },
     ]);
+  });
+});
+
+describe('penalty jar', () => {
+  const ist = (date: string, time: string) => new Date(`${date}T${time}:00+05:30`);
+  /** An entry first marked at a given India time (by default, noon that day). */
+  const marked = (date: string, dsa: 'fire' | 'clown' | null, at = ist(date, '12:00')) => ({
+    ...entry('aditya', date, dsa),
+    firstMarkedAt: at,
+  });
+  const jar = (
+    entries: Parameters<typeof buildSummary>[0],
+    today: string,
+    since = '2026-03-01',
+    month = today.slice(0, 7),
+  ) => buildSummary(entries, month, today, { aditya: since }).penalty;
+
+  it('charges ₹10 per clown and ₹20 per missed day, never for today', () => {
+    const penalty = jar(
+      [marked('2026-03-01', 'fire'), marked('2026-03-02', 'clown')],
+      '2026-03-04',
+    );
+    expect(penalty).toMatchObject({ perClown: 10, perMissed: 20, owesMost: ['aditya'] });
+    expect(penalty.members[0]).toEqual({ username: 'aditya', clowns: 1, missed: 1, amount: 30 });
+    // No account, no penalty.
+    expect(penalty.members[1]).toMatchObject({ clowns: 0, missed: 0, amount: 0 });
+  });
+
+  it('ends a day at 5 AM', () => {
+    const before = marked('2026-03-01', 'fire', ist('2026-03-02', '04:59'));
+    const after = marked('2026-03-01', 'fire', ist('2026-03-02', '05:00'));
+    expect(jar([before], '2026-03-02').members[0].amount).toBe(0);
+    expect(jar([after], '2026-03-02').members[0]).toMatchObject({ missed: 1, amount: 20 });
+  });
+
+  it('charges a day marked late ₹20 in total, whichever the mark', () => {
+    for (const dsa of ['fire', 'clown'] as const) {
+      const late = marked('2026-03-01', dsa, ist('2026-03-03', '12:00'));
+      expect(jar([late], '2026-03-02').members[0]).toMatchObject({
+        clowns: 0,
+        missed: 1,
+        amount: 20,
+      });
+    }
+  });
+
+  it('counts a cleared day and a topics-only day as missed', () => {
+    expect(jar([marked('2026-03-01', null)], '2026-03-02').members[0].missed).toBe(1);
+  });
+
+  it('uses the creation time for entries saved before this was recorded', () => {
+    const old = (at: Date) => ({ ...entry('aditya', '2026-03-01', 'fire'), createdAt: at });
+    expect(jar([old(ist('2026-03-01', '23:00'))], '2026-03-02').members[0].amount).toBe(0);
+    expect(
+      jar([old(ist('2026-03-05', '23:00'))], '2026-03-06', '2026-03-01').members[0],
+    ).toMatchObject({ missed: 5 });
+  });
+
+  it('starts on the join day, and each month from zero', () => {
+    expect(jar([], '2026-03-05', '2026-03-04').members[0].missed).toBe(1);
+    expect(jar([], '2026-04-01', '2026-03-01').members[0].missed).toBe(0);
+    expect(jar([], '2026-04-01', '2026-03-01', '2026-03').members[0].missed).toBe(31);
+    expect(jar([], '2026-04-01', '2026-03-01').owesMost).toEqual([]);
   });
 });

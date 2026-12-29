@@ -1,14 +1,24 @@
 // Summary maths, kept free of the database so it can be tested on plain data.
 // Only fire days count for streaks, consistency and ranking.
 
-import { addDays, datesBetween, monthRange } from './study-sync.dates';
+import { addDays, datesBetween, monthRange, todayInIndia } from './study-sync.dates';
 import { MEMBERS, Username } from './study-sync.members';
 import type { IStudyEntry } from './study-sync.model';
 
-type Entry = Pick<IStudyEntry, 'member' | 'date' | 'dsa' | 'topics' | 'hours'>;
+type Entry = Pick<
+  IStudyEntry,
+  'member' | 'date' | 'dsa' | 'topics' | 'hours' | 'firstMarkedAt' | 'createdAt'
+>;
 
-/** Rupees owed to the jar for each clown day. It is only counted: no money moves here. */
+/** Rupees owed to the jar. It is only counted: no money moves through the app. */
 export const PENALTY_PER_CLOWN = 10;
+export const PENALTY_PER_MISSED = 20;
+
+/** Marked before its study day ended. Older entries only have their creation time. */
+const onTime = (entry: Entry): boolean => {
+  const markedAt = entry.firstMarkedAt ?? entry.createdAt;
+  return Boolean(markedAt) && todayInIndia(markedAt) <= entry.date;
+};
 
 const round = (n: number): number => Math.round(n * 100) / 100;
 
@@ -39,7 +49,12 @@ export const streaks = (
 };
 
 /** `entries` must be every entry up to today: streaks look across months. */
-export const buildSummary = (entries: Entry[], month: string, today: string) => {
+export const buildSummary = (
+  entries: Entry[],
+  month: string,
+  today: string,
+  joined: Partial<Record<Username, string>> = {},
+) => {
   const { first, last } = monthRange(month);
   const until = last < today ? last : today;
   // Consistency counts from the day the group started, the same day for all three.
@@ -88,15 +103,28 @@ export const buildSummary = (entries: Entry[], month: string, today: string) => 
     totalHours: m.totalHours,
   }));
 
-  // From the marks in this month only, so correcting a day corrects the count.
-  const owed = members.map((m) => ({
-    username: m.username,
-    clowns: m.clownDays,
-    amount: m.clownDays * PENALTY_PER_CLOWN,
-  }));
+  // From this month's entries, starting the day each member signed up. A day not marked
+  // before it ended is "missed", even if marked later.
+  const owed = MEMBERS.map(({ username }) => {
+    let clowns = 0;
+    let missed = 0;
+    const since = joined[username];
+    const from = since && since > first ? since : first;
+    for (const date of since ? datesBetween(from, until) : []) {
+      const entry = byKey.get(`${username}|${date}`);
+      if (entry?.dsa && onTime(entry)) {
+        if (entry.dsa === 'clown') clowns += 1;
+      } else if (date < today) {
+        missed += 1;
+      }
+    }
+    const amount = clowns * PENALTY_PER_CLOWN + missed * PENALTY_PER_MISSED;
+    return { username, clowns, missed, amount };
+  });
   const most = Math.max(...owed.map((m) => m.amount));
   const penalty = {
     perClown: PENALTY_PER_CLOWN,
+    perMissed: PENALTY_PER_MISSED,
     members: owed,
     owesMost: most ? owed.filter((m) => m.amount === most).map((m) => m.username) : [],
   };
