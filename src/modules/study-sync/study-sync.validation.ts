@@ -128,7 +128,15 @@ export const updateTaskSchema = z
 
 export const taskParamSchema = z.object({ id: z.string().max(40) });
 
+export const notifySchema = z
+  .object({
+    to: z.array(z.enum(USERNAMES)).min(1).max(USERNAMES.length),
+    context: z.string().trim().max(200).optional(),
+  })
+  .strict();
+
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
 export type EntryInput = z.infer<typeof entryInputSchema>;
 export type EntriesQuery = z.infer<typeof entriesQuerySchema>;
+export type NotifyInput = z.infer<typeof notifySchema>;

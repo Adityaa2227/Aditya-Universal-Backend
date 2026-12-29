@@ -322,6 +322,18 @@ describe('entries', () => {
     expect((await patch('aditya', '2999-01-01', { topics: ['AI'] })).status).toBe(200);
   });
 
+  it('clears a mistaken log back to blank, for today and for a past day, without `leave`', async () => {
+    await patch('aditya', todayInIndia(), { dsa: 'fire', hours: 2, topics: ['SQL'] });
+    const clearedToday = await patch('aditya', todayInIndia(), { dsa: null, topics: [], hours: null });
+    expect(clearedToday.status).toBe(200);
+    expect(clearedToday.body.data).toMatchObject({ dsa: null, topics: [], hours: null });
+
+    await patch('aditya', '2026-01-05', { dsa: 'fire', hours: 3, topics: ['DP'] });
+    const clearedPast = await patch('aditya', '2026-01-05', { dsa: null, topics: [], hours: null });
+    expect(clearedPast.status).toBe(200);
+    expect(clearedPast.body.data).toMatchObject({ dsa: null, topics: [], hours: null });
+  });
+
   it('limits and orders the date range', async () => {
     const token = await login('aditya');
     for (const q of ['from=2026-02-01&to=2026-01-01', 'from=2020-01-01&to=2026-01-01']) {
