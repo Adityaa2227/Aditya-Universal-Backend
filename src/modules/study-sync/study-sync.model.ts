@@ -8,6 +8,7 @@ export interface IStudyMember {
   username: Username;
   passwordHash: string;
   passwordChangedAt: Date; // tokens issued for an earlier password are rejected
+  recoveryHash?: string; // missing on accounts made before recovery codes
 }
 
 export interface IStudyEntry {
@@ -23,6 +24,7 @@ const memberSchema = new Schema<IStudyMember>(
     username: { type: String, enum: USERNAMES, required: true },
     passwordHash: { type: String, required: true },
     passwordChangedAt: { type: Date, required: true },
+    recoveryHash: { type: String },
   },
   { timestamps: true, versionKey: false },
 );

@@ -14,7 +14,10 @@ import {
   entryInputSchema,
   loginSchema,
   monthQuerySchema,
+  passwordChangeSchema,
+  recoveryCodeSchema,
   registerSchema,
+  resetSchema,
   subscriptionSchema,
   unsubscribeSchema,
 } from './study-sync.validation';
@@ -52,6 +55,29 @@ const loginLimiter = rateLimit({
   },
 });
 
+// Reset and password checks: 10 failures per 15 minutes per address, and per name.
+const guessLimiter = (keyGenerator?: (req: Request, res: Response) => string) =>
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    skipSuccessfulRequests: true,
+    standardHeaders: true,
+    legacyHeaders: false,
+    ...(keyGenerator ? { keyGenerator } : {}),
+    handler: (_req, _res, next) => {
+      next(
+        new AppError(
+          'Too many failed attempts. Try again in 15 minutes.',
+          429,
+          'RATE_LIMIT_EXCEEDED',
+        ),
+      );
+    },
+  });
+const resetByAddress = guessLimiter();
+const resetByName = guessLimiter((req) => (req.body as { username: string }).username);
+const passwordByMember = guessLimiter((_req, res) => res.locals.member as string);
+
 /** Never write before the unique indexes exist. */
 const withIndexes = (_req: Request, _res: Response, next: NextFunction): void => {
   ensureStudySyncIndexes().then(() => next(), next);
@@ -67,10 +93,30 @@ router.post(
   C.register,
 );
 
+router.post(
+  '/auth/reset',
+  validateRequest({ body: resetSchema }),
+  resetByAddress,
+  resetByName,
+  C.resetPassword,
+);
+
 // Everything below needs a logged-in member.
 router.use(requireMember);
 
 router.get('/auth/me', C.me);
+router.post(
+  '/auth/password',
+  validateRequest({ body: passwordChangeSchema }),
+  passwordByMember,
+  C.changePassword,
+);
+router.post(
+  '/auth/recovery-code',
+  validateRequest({ body: recoveryCodeSchema }),
+  passwordByMember,
+  C.recoveryCode,
+);
 router.get('/members', C.members);
 router.get('/entries', validateRequest({ query: entriesQuerySchema }), C.listEntries);
 router.patch(

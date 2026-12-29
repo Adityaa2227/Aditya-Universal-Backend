@@ -291,7 +291,7 @@ describe('nudge', () => {
 
   beforeEach(() => {
     vi.spyOn(StudySentNotice, 'find').mockImplementation((() =>
-      query([{ at: new Date(Date.now() - 45 * 60 * 1000) }])) as never);
+      query([{ at: new Date(Date.now() - 45.5 * 60 * 1000) }])) as never);
   });
 
   const nudge = (to: string) =>

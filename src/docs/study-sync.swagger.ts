@@ -89,13 +89,84 @@ export const studySyncPaths = {
         },
       },
       responses: {
-        201: ok('Account created', { username: 'aditya', name: 'Aditya', token: '<jwt>' }),
+        201: ok('Account created. recoveryCode is shown only now.', {
+          username: 'aditya',
+          name: 'Aditya',
+          token: '<jwt>',
+          recoveryCode: 'XXXX-XXXX-XXXX-XXXX',
+        }),
         400: error('Not a member, or password too short or long'),
         409: error('The account already exists'),
         429: error('Too many failed attempts'),
         503: error('No JWT secret is configured'),
       },
     },
+  },
+  [`${BASE}/auth/reset`]: {
+    post: {
+      tags: ['StudySync'],
+      summary: 'Set a new password with your recovery code',
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            example: {
+              username: 'aditya',
+              recoveryCode: 'XXXX-XXXX-XXXX-XXXX',
+              newPassword: '<at least 8 characters>',
+            },
+          },
+        },
+      },
+      responses: {
+        200: ok('Reset. The old code stops working.', {
+          username: 'aditya',
+          name: 'Aditya',
+          token: '<jwt>',
+          recoveryCode: 'XXXX-XXXX-XXXX-XXXX',
+        }),
+        400: error('Missing fields, or password too short or long'),
+        401: error('Wrong username or recovery code'),
+        429: error('Too many failed attempts for this name or address'),
+        503: error('No JWT secret is configured'),
+      },
+    },
+  },
+  [`${BASE}/auth/password`]: {
+    post: secured({
+      summary: 'Change your password (ends older logins)',
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            example: { currentPassword: '<current>', newPassword: '<at least 8 characters>' },
+          },
+        },
+      },
+      responses: {
+        200: ok('Changed; use the new token', {
+          username: 'aditya',
+          name: 'Aditya',
+          token: '<jwt>',
+        }),
+        400: error('Current password is wrong, or the new one is too short or long'),
+        429: error('Too many failed attempts'),
+      },
+    }),
+  },
+  [`${BASE}/auth/recovery-code`]: {
+    post: secured({
+      summary: 'Make a new recovery code (the old one stops working)',
+      requestBody: {
+        required: true,
+        content: { 'application/json': { example: { password: '<current password>' } } },
+      },
+      responses: {
+        200: ok('Shown only now', { recoveryCode: 'XXXX-XXXX-XXXX-XXXX' }),
+        400: error('Password is wrong'),
+        429: error('Too many failed attempts'),
+      },
+    }),
   },
   [`${BASE}/auth/me`]: {
     get: secured({
