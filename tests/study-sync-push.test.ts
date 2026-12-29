@@ -18,7 +18,7 @@ import {
   notifyLogged,
   sendDueReminders,
 } from '../src/modules/study-sync/study-sync.notifications';
-import { REMINDER_TEXTS } from '../src/modules/study-sync/study-sync.messages';
+import { FRIEND_LOGGED_TEXTS, REMINDER_TEXTS } from '../src/modules/study-sync/study-sync.messages';
 import { sendToMembers } from '../src/modules/study-sync/study-sync.push';
 
 const API = '/api/v1/study-sync';
@@ -155,19 +155,35 @@ describe('when someone logs', () => {
       .set(...auth)
       .send(body);
 
-  it('tells the other two, once a day', async () => {
+  it('pushes the others to log, naming the friend, once a day', async () => {
     await save(todayInIndia(), { dsa: 'fire' });
     await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
-    expect(sentTo()).toEqual([`${ENDPOINT}-aditya`, `${ENDPOINT}-anushka`]);
-    expect(payloads()[0]).toEqual({
-      title: 'Priyanka logged today: 🔥',
-      body: 'Topics: SQL',
-      url: '/',
-      tag: `logged-priyanka-${todayInIndia()}`,
-    });
+    expect(sentTo().sort()).toEqual([`${ENDPOINT}-aditya`, `${ENDPOINT}-anushka`]);
+    for (const payload of payloads()) {
+      expect(payload.body).toContain('Priyanka ne');
+      expect(payload.tag).toBe(`logged-priyanka-${todayInIndia()}`);
+    }
 
     await notifyLogged('priyanka', todayInIndia(), 'clown', []);
     expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('tells the last one left, and only cheers to whoever has logged', async () => {
+    marked = [{ member: 'aditya', dsa: 'fire' }];
+    await notifyLogged('priyanka', '2026-03-10', 'fire', ['SQL']);
+    const byDevice = Object.fromEntries(sentTo().map((e, i) => [e, payloads()[i]]));
+    expect(byDevice[`${ENDPOINT}-aditya`]).toMatchObject({
+      title: 'Priyanka ne bhi log kar diya 🔥',
+      body: 'Topics: SQL',
+    });
+    expect(byDevice[`${ENDPOINT}-anushka`].title).toBe('Sirf tumhara log baaki hai 😬');
+  });
+
+  it('does not mention the mark when a friend marks clown', async () => {
+    await notifyLogged('aditya', '2026-03-10', 'clown', []);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(payloads())).not.toContain('🤡');
+    for (const text of FRIEND_LOGGED_TEXTS) expect(text.body).toContain('{name}');
   });
 
   it('says nothing for a past day, or for topics alone', async () => {
@@ -200,16 +216,18 @@ describe('reminders', () => {
   const at = (time: string, day = 10) => new Date(`2026-03-${day}T${time}:00+05:30`);
 
   it.each([
-    ['11:59', 10, null],
-    ['12:00', 10, 12],
-    ['16:59', 10, 12],
-    ['17:00', 10, 17],
-    ['22:00', 10, 22],
-    ['00:59', 11, 22],
-    ['01:00', 11, 1],
-    ['02:59', 11, 1],
+    ['10:59', 10, null],
+    ['11:00', 10, 11],
+    ['13:00', 10, 13],
+    ['17:59', 10, 16],
+    ['18:00', 10, 18],
+    ['20:00', 10, 20],
+    ['23:59', 10, 22],
+    ['00:00', 11, 0],
+    ['01:59', 11, 0],
+    ['02:00', 11, 2],
+    ['02:59', 11, 2],
     ['03:00', 11, null],
-    ['04:59', 11, null],
     ['05:00', 11, null],
   ])('at %s on the %ith the due reminder is %s', (time, day, hour) => {
     expect(dueReminderHour(at(time, day))).toBe(hour);
@@ -225,29 +243,29 @@ describe('reminders', () => {
     expect(sentTo()).toEqual([`${ENDPOINT}-priyanka`, `${ENDPOINT}-anushka`]);
   });
 
-  it('counts 1 AM as the previous study day, skipping earlier missed ones', async () => {
-    await sendDueReminders(at('01:30', 11));
+  it('counts 2 AM as the previous study day, skipping earlier missed ones', async () => {
+    await sendDueReminders(at('02:30', 11));
     expect([...notices]).toEqual([
-      'reminder:aditya:2026-03-10:1',
-      'reminder:priyanka:2026-03-10:1',
-      'reminder:anushka:2026-03-10:1',
+      'reminder:aditya:2026-03-10:2',
+      'reminder:priyanka:2026-03-10:2',
+      'reminder:anushka:2026-03-10:2',
     ]);
     expect(StudyEntry.find).toHaveBeenCalledWith({ date: '2026-03-10' });
   });
 
   it('never repeats the title a member got last', async () => {
-    await sendDueReminders(at('12:00'));
+    await sendDueReminders(at('11:00'));
     const first = payloads()[0].title as string;
     notices.clear();
     send.mockClear();
     lastTitle = first;
-    await sendDueReminders(at('12:00'));
+    await sendDueReminders(at('11:00'));
     expect(payloads()[0].title).not.toBe(first);
   });
 
-  it('has about 20 different texts, each asking for the log', () => {
+  it('has about 30 different texts, each asking for the log', () => {
     const all = Object.values(REMINDER_TEXTS).flat();
-    expect(all.length).toBeGreaterThanOrEqual(20);
+    expect(all.length).toBeGreaterThanOrEqual(30);
     expect(new Set(all.map((t) => t.title)).size).toBe(all.length);
     for (const text of all) expect(text.body.toLowerCase()).toContain('log');
   });
