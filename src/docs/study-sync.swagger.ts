@@ -20,6 +20,19 @@ const query = (name: string, description: string) => ({
   schema: { type: 'string' },
 });
 
+const task = {
+  id: '<task id>',
+  member: 'aditya',
+  title: 'Finish DP sheet',
+  dueDate: '2026-12-31',
+  dueTime: '21:00',
+  done: false,
+  doneAt: null,
+  createdAt: '2026-12-29T10:00:00.000Z',
+};
+
+const taskId = { name: 'id', in: 'path', required: true, schema: { type: 'string' } };
+
 const entry = {
   member: 'aditya',
   date: '2026-12-29',
@@ -164,6 +177,68 @@ export const studySyncPaths = {
           'Invalid date or fields, all 4 days off used, a day off on a marked or ended day, ' +
             'or marking a past day off',
         ),
+      },
+    }),
+  },
+  [`${BASE}/tasks`]: {
+    get: secured({
+      summary: 'Everyone’s pending tasks, and those done in the last 7 days',
+      responses: { 200: ok('Tasks', { tasks: [task] }) },
+    }),
+    post: secured({
+      summary: 'Add a task of your own (at most 50 pending)',
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            example: { title: 'Finish DP sheet', dueDate: '2026-12-31', dueTime: '21:00' },
+          },
+        },
+      },
+      responses: {
+        201: ok('Added', task),
+        400: error('Bad title, date or time, a time with no date, or 50 already pending'),
+      },
+    }),
+  },
+  [`${BASE}/tasks/{id}`]: {
+    patch: secured({
+      summary: 'Change your own task, or mark it done',
+      description:
+        'dueDate and dueTime are India time. A time before 05:00 means the night after dueDate; ' +
+        'no time means 5 AM the next morning.',
+      parameters: [taskId],
+      requestBody: {
+        required: true,
+        content: { 'application/json': { example: { done: true } } },
+      },
+      responses: {
+        200: ok('Saved', task),
+        400: error('Bad fields, or 50 already pending'),
+        403: error('Someone else’s task'),
+        404: error('No such task'),
+      },
+    }),
+    delete: secured({
+      summary: 'Delete your own task',
+      parameters: [taskId],
+      responses: {
+        200: ok('Deleted', null),
+        403: error('Someone else’s task'),
+        404: error('No such task'),
+      },
+    }),
+  },
+  [`${BASE}/tasks/{id}/remind`]: {
+    post: secured({
+      summary: 'Remind a friend about their pending task (shares the 4-an-hour nudge limit)',
+      parameters: [taskId],
+      responses: {
+        200: ok('sent is false if no device was reached', { sent: true }),
+        400: error('Your own task, or already done'),
+        404: error('No such task'),
+        409: error('Your friend is on a day off'),
+        429: error('4 nudges to this friend used this hour'),
       },
     }),
   },

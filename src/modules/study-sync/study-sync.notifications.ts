@@ -14,11 +14,16 @@ import {
   NUDGE_TEXTS,
   REMINDER_HOURS,
   REMINDER_TEXTS,
+  fill,
+  shortTitle,
+  TASK_REMIND_TEXTS,
   ReminderHour,
   ROAST_TEXTS,
 } from './study-sync.messages';
 import { DsaMark, StudyEntry, StudySentNotice } from './study-sync.model';
 import { claimCooldown, claimNotice, sendToMembers } from './study-sync.push';
+import { sendTaskReminders } from './study-sync.task-notices';
+import { findTask } from './study-sync.tasks';
 
 /** Nothing is sent from this hour until the first reminder, however late the server woke. */
 const QUIET_FROM_HOUR = 3;
@@ -166,23 +171,27 @@ const minutesUntilNudge = async (pair: string, now: Date): Promise<number> => {
   return Math.max(1, Math.ceil((oldest + NUDGE_WINDOW_MS - now.getTime()) / 60_000));
 };
 
-/** A nudge from one member to another, a few times an hour at most. */
-export const sendNudge = async (from: Username, to: string): Promise<{ sent: boolean }> => {
-  const target = MEMBERS.find((m) => m.username === to.toLowerCase());
-  if (!target) throw AppError.notFound('No such member');
-  if (target.username === from) throw AppError.badRequest('You can’t nudge yourself');
-
+/**
+ * A push from one member to another. Nudges and task reminders share the limit of a few
+ * an hour for each pair.
+ */
+const pushFriend = async (
+  from: Username,
+  to: (typeof MEMBERS)[number],
+  write: (sender: string, variant: number) => NotificationText,
+  kind: string,
+): Promise<{ sent: boolean }> => {
   const now = new Date();
   const today = todayInIndia(now);
-  if ((await offOn(today, await markedOn(today))).has(target.username)) {
-    throw AppError.conflict(`${target.name} is on a day off today, so no nudge was used.`);
+  if ((await offOn(today, await markedOn(today))).has(to.username)) {
+    throw AppError.conflict(`${to.name} is on a day off today, so no nudge was used.`);
   }
-  const pair = `nudge:${from}:${target.username}`;
+  const pair = `nudge:${from}:${to.username}`;
   const claim = await claimNudge(pair, now);
   if (!claim) {
     const minutes = await minutesUntilNudge(pair, now);
     throw new AppError(
-      `You can nudge ${target.name} ${NUDGES_PER_WINDOW} times an hour. ` +
+      `You can nudge ${to.name} ${NUDGES_PER_WINDOW} times an hour. ` +
         `Try again in about ${minutes} minute${minutes === 1 ? '' : 's'}.`,
       429,
       'RATE_LIMIT_EXCEEDED',
@@ -191,22 +200,49 @@ export const sendNudge = async (from: Username, to: string): Promise<{ sent: boo
 
   const sender = MEMBERS.find((m) => m.username === from)?.name ?? from;
   // Different slots give different lines, so nudges within an hour don't read the same.
-  const day = Math.floor(now.getTime() / 86_400_000);
-  const text = NUDGE_TEXTS[(day + claim.slot) % NUDGE_TEXTS.length];
+  const variant = Math.floor(now.getTime() / 86_400_000) + claim.slot;
   let delivered = 0;
   try {
-    delivered = await sendToMembers([target.username], {
-      title: text.title,
-      body: text.body.replace('{name}', sender),
+    delivered = await sendToMembers([to.username], {
+      ...write(sender, variant),
       url: '/',
-      // A tag of its own, so one nudge doesn't silently replace another.
-      tag: `nudge-${from}-${now.getTime()}`,
+      // A tag of its own, so one doesn't silently replace another.
+      tag: `${kind}-${from}-${now.getTime()}`,
     });
   } finally {
-    // A nudge that reached no device doesn't count.
+    // One that reached no device doesn't count.
     if (!delivered) await claim.release();
   }
   return { sent: delivered > 0 };
+};
+
+export const sendNudge = async (from: Username, to: string): Promise<{ sent: boolean }> => {
+  const target = MEMBERS.find((m) => m.username === to.toLowerCase());
+  if (!target) throw AppError.notFound('No such member');
+  if (target.username === from) throw AppError.badRequest('You can’t nudge yourself');
+  return pushFriend(
+    from,
+    target,
+    (sender, variant) => fill(NUDGE_TEXTS[variant % NUDGE_TEXTS.length], { name: sender }),
+    'nudge',
+  );
+};
+
+/** Reminds a friend about one of their pending tasks. */
+export const remindTask = async (from: Username, id: string): Promise<{ sent: boolean }> => {
+  const task = await findTask(id);
+  if (task.member === from) throw AppError.badRequest('That’s your own task');
+  if (task.done) throw AppError.badRequest('That task is already done');
+  return pushFriend(
+    from,
+    MEMBERS.find((m) => m.username === task.member)!,
+    (sender, variant) =>
+      fill(TASK_REMIND_TEXTS[variant % TASK_REMIND_TEXTS.length], {
+        name: sender,
+        task: shortTitle(task.title),
+      }),
+    'task-remind',
+  );
 };
 
 const WEEKLY_HOUR = 12;
@@ -310,6 +346,9 @@ export const startReminderScheduler = (isConfigured: () => boolean): void => {
     );
     writeDayTexts().catch((err) =>
       logger.error({ err: (err as Error).message }, 'StudySync AI texts failed'),
+    );
+    sendTaskReminders().catch((err) =>
+      logger.error({ err: (err as Error).message }, 'StudySync task reminders failed'),
     );
     sendWeeklyResult().catch((err) =>
       logger.error({ err: (err as Error).message }, 'StudySync weekly result failed'),

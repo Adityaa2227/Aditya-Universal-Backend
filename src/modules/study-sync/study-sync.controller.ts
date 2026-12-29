@@ -5,6 +5,9 @@ import { sendNudge } from './study-sync.notifications';
 import * as push from './study-sync.push';
 import { StudySyncService } from './study-sync.service';
 import { EntriesQuery, EntryInput } from './study-sync.validation';
+import { remindTask } from './study-sync.notifications';
+import { createTask, deleteTask, listTasks, updateTask } from './study-sync.tasks';
+import { CreateTaskInput, UpdateTaskInput } from './study-sync.validation';
 
 const currentMember = (res: Response): Username => res.locals.member as Username;
 
@@ -22,6 +25,49 @@ export class StudySyncController {
     try {
       const { username, password } = req.body as { username: Username; password: string };
       sendCreated(res, await StudySyncService.register(username, password), 'Account created');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async listTasks(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      sendSuccess(res, await listTasks());
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async createTask(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const task = await createTask(currentMember(res), req.body as CreateTaskInput);
+      sendCreated(res, task, 'Task added');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async updateTask(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const task = await updateTask(currentMember(res), req.params.id, req.body as UpdateTaskInput);
+      sendSuccess(res, task, 'Task saved');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async deleteTask(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      await deleteTask(currentMember(res), req.params.id);
+      sendSuccess(res, null, 'Task deleted');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async remindTask(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      sendSuccess(res, await remindTask(currentMember(res), req.params.id));
     } catch (error) {
       next(error);
     }

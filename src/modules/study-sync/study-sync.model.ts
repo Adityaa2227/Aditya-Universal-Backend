@@ -61,6 +61,46 @@ const leaveSchema = new Schema<IStudyLeave>(
 );
 
 export const StudyLeave = model<IStudyLeave>('StudySyncLeave', leaveSchema);
+export interface IStudyTask {
+  member: Username;
+  title: string;
+  dueDate: string | null; // study day, YYYY-MM-DD
+  dueTime: string | null; // HH:mm, India
+  done: boolean;
+  doneAt: Date | null;
+  remindFrom: Date; // when this deadline was set: reminder times before it are not sent
+  createdAt: Date;
+}
+
+const taskSchema = new Schema<IStudyTask>(
+  {
+    member: { type: String, enum: USERNAMES, required: true },
+    title: { type: String, required: true, maxlength: 120 },
+    dueDate: { type: String, default: null },
+    dueTime: { type: String, default: null },
+    done: { type: Boolean, default: false },
+    doneAt: { type: Date, default: null },
+    remindFrom: { type: Date, required: true },
+  },
+  { timestamps: true, versionKey: false },
+);
+taskSchema.index({ done: 1, member: 1 });
+
+export const StudyTask = model<IStudyTask>('StudySyncTask', taskSchema);
+
+let taskIndexes: Promise<void> | null = null;
+
+export const ensureTaskIndexes = (): Promise<void> => {
+  taskIndexes ??= StudyTask.createIndexes().then(
+    () => undefined,
+    (err) => {
+      taskIndexes = null;
+      throw err;
+    },
+  );
+  return taskIndexes;
+};
+
 export const StudyMember = model<IStudyMember>('StudySyncMember', memberSchema);
 export const StudyEntry = model<IStudyEntry>('StudySyncEntry', entrySchema);
 

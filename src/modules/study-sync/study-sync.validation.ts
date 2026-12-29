@@ -97,5 +97,38 @@ export const entryInputSchema = z
     if (v.leave && v.dsa) fail('A day off can’t also have a 🔥 or 🤡');
   });
 
+const title = z.string().trim().min(1, 'Give the task a title').max(120);
+const dueTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time as HH:mm');
+
+export const createTaskSchema = z
+  .object({ title, dueDate: date.nullable().optional(), dueTime: dueTime.nullable().optional() })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.dueTime && !v.dueDate) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'A time needs a date' });
+    }
+  });
+
+export const updateTaskSchema = z
+  .object({
+    title: title.optional(),
+    dueDate: date.nullable().optional(),
+    dueTime: dueTime.nullable().optional(),
+    done: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (Object.values(v).every((value) => value === undefined)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Send title, dueDate, dueTime or done',
+      });
+    }
+  });
+
+export const taskParamSchema = z.object({ id: z.string().max(40) });
+
+export type CreateTaskInput = z.infer<typeof createTaskSchema>;
+export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
 export type EntryInput = z.infer<typeof entryInputSchema>;
 export type EntriesQuery = z.infer<typeof entriesQuerySchema>;

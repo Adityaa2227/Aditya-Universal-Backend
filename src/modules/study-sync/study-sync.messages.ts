@@ -193,3 +193,43 @@ export const NUDGE_TEXTS: NotificationText[] = [
   { title: 'Order: 1 DSA question 🛵', body: '{name} ne bheja hai. Deliver karke log karo.' },
   { title: 'Kahan ho? 🔍', body: '{name} ko tumhare 🔥 ka intezaar hai. Padho aur log karo.' },
 ];
+
+// Task texts. `{task}` is the task's title, `{count}` how many are pending, `{list}` the
+// ones to look at first, `{time}` the deadline and `{name}` the friend.
+
+export const TASK_DAILY_TEXTS: NotificationText[] = [
+  { title: '{count} task pending 📝', body: '{list}. Aaj nipta do!' },
+  { title: 'Aaj ka to-do 📋 ({count})', body: '{list}. Ek ek karke khatam karo.' },
+  { title: 'Order pending: {count} task 🛵', body: '{list}. Deliver karo!' },
+];
+
+export const TASK_EVENING_TEXTS: NotificationText[] = [
+  { title: 'Kal deadline hai ⏳', body: '{task}. Aaj thoda nipta lo.' },
+  { title: 'Heads up! 📌', body: 'Kal due: {task}. Abhi shuru karo.' },
+  { title: 'Kal ka order 🛵', body: '{task} kal deliver karna hai. Taiyari karo.' },
+];
+
+export const TASK_SOON_TEXTS: NotificationText[] = [
+  { title: 'Deadline paas hai 🚨', body: '{task}, {time} tak. Lag jao!' },
+  { title: 'Tick tock ⏰', body: '{time} baje tak: {task}. Jaldi karo.' },
+  { title: 'Last stretch 🏁', body: '{task} ki deadline {time} hai. Khatam karo.' },
+];
+
+export const TASK_REMIND_TEXTS: NotificationText[] = [
+  { title: '{name} ka reminder 👀', body: 'Pending: {task}. Nipta do!' },
+  { title: 'Knock knock 🚪', body: '{name} ka sawaal: {task} ho gaya kya?' },
+  { title: 'Ping from {name} 📌', body: '{task} abhi pending hai.' },
+  { title: 'Oye, task! ⏰', body: '{name} ki taraf se reminder: {task}.' },
+];
+
+/** A title fit for a notification: one line, cut to length. */
+export const shortTitle = (title: string, max = 60): string => {
+  const chars = Array.from(title.replace(/[\s\p{Cc}]+/gu, ' ').trim());
+  return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : chars.join('');
+};
+
+/** Fills the `{…}` slots in one pass, so nothing inside a task title is expanded. */
+export const fill = (text: NotificationText, values: Record<string, string>): NotificationText => {
+  const put = (s: string) => s.replace(/\{(\w+)\}/g, (slot, key: string) => values[key] ?? slot);
+  return { title: put(text.title), body: put(text.body) };
+};
