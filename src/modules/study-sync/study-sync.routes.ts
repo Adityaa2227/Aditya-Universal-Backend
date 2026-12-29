@@ -7,6 +7,7 @@ import { validateRequest } from '../../core/middleware/validate';
 import { isStudySyncConfigured, requireMember } from './study-sync.auth';
 import { StudySyncController as C } from './study-sync.controller';
 import { ensureStudySyncIndexes } from './study-sync.model';
+import { startReminderScheduler } from './study-sync.notifications';
 import {
   dateParamSchema,
   entriesQuerySchema,
@@ -14,6 +15,8 @@ import {
   loginSchema,
   monthQuerySchema,
   registerSchema,
+  subscriptionSchema,
+  unsubscribeSchema,
 } from './study-sync.validation';
 
 const router = Router();
@@ -76,7 +79,12 @@ router.patch(
   withIndexes,
   C.saveEntry,
 );
+router.get('/push/public-key', C.publicKey);
+router.post('/push/subscribe', validateRequest({ body: subscriptionSchema }), C.subscribe);
+router.delete('/push/subscribe', validateRequest({ body: unsubscribeSchema }), C.unsubscribe);
 router.get('/month', validateRequest({ query: monthQuerySchema }), C.month);
 router.get('/summary', validateRequest({ query: monthQuerySchema }), C.summary);
+
+startReminderScheduler(isStudySyncConfigured);
 
 export const studySyncRoutes = router;

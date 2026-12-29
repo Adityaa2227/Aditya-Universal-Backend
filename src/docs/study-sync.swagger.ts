@@ -160,6 +160,42 @@ export const studySyncPaths = {
       },
     }),
   },
+  [`${BASE}/push/public-key`]: {
+    get: secured({
+      summary: 'Public key for subscribing to web push',
+      responses: { 200: ok('Key', { publicKey: '<base64url VAPID public key>' }) },
+    }),
+  },
+  [`${BASE}/push/subscribe`]: {
+    post: secured({
+      summary: 'Turn notifications on for this device',
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            example: {
+              endpoint: 'https://fcm.googleapis.com/fcm/send/<id>',
+              keys: { p256dh: '<key>', auth: '<secret>' },
+            },
+          },
+        },
+      },
+      responses: {
+        200: ok('Saved', null),
+        400: error('Invalid keys, or not a browser push service'),
+      },
+    }),
+    delete: secured({
+      summary: 'Turn notifications off for this device',
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': { example: { endpoint: 'https://fcm.googleapis.com/fcm/send/<id>' } },
+        },
+      },
+      responses: { 200: ok('Removed', null), 400: error('Invalid endpoint') },
+    }),
+  },
   [`${BASE}/month`]: {
     get: secured({
       summary: 'Planner month view',

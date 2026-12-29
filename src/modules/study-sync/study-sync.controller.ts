@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { sendCreated, sendSuccess } from '../../core/utils/response';
 import { MEMBERS, Username } from './study-sync.members';
+import * as push from './study-sync.push';
 import { StudySyncService } from './study-sync.service';
 import { EntriesQuery, EntryInput } from './study-sync.validation';
 
@@ -35,6 +36,33 @@ export class StudySyncController {
 
   public static members(_req: Request, res: Response): void {
     sendSuccess(res, MEMBERS);
+  }
+
+  public static async publicKey(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      sendSuccess(res, { publicKey: await push.publicKey() });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async subscribe(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      await push.subscribe(currentMember(res), req.body);
+      sendSuccess(res, null, 'Notifications on for this device');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async unsubscribe(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { endpoint } = req.body as { endpoint: string };
+      await push.unsubscribe(currentMember(res), endpoint);
+      sendSuccess(res, null, 'Notifications off for this device');
+    } catch (error) {
+      next(error);
+    }
   }
 
   public static async listEntries(req: Request, res: Response, next: NextFunction): Promise<void> {

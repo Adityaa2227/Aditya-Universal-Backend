@@ -1,9 +1,11 @@
 import bcrypt from 'bcryptjs';
 import { AppError } from '../../core/errors/AppError';
+import { logger } from '../../core/utils/logger';
 import { signMemberToken } from './study-sync.auth';
 import { datesBetween, monthRange, todayInIndia } from './study-sync.dates';
 import { MEMBERS, Username } from './study-sync.members';
 import { IStudyEntry, StudyEntry, StudyMember } from './study-sync.model';
+import { notifyLogged } from './study-sync.notifications';
 import { buildSummary } from './study-sync.stats';
 import { EntriesQuery, EntryInput } from './study-sync.validation';
 
@@ -79,13 +81,21 @@ export class StudySyncService {
     if (date > todayInIndia() && (input.dsa != null || input.hours != null)) {
       throw AppError.badRequest('You can’t mark or log hours for a future date');
     }
-    return StudyEntry.findOneAndUpdate(
+    const entry = await StudyEntry.findOneAndUpdate(
       { member, date },
       { $set: input },
       { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
     )
       .select(ENTRY_FIELDS)
       .lean();
+
+    if (input.dsa && date === todayInIndia()) {
+      // Not awaited: a slow or failed push must not slow or fail the save.
+      notifyLogged(member, date, input.dsa, entry?.topics ?? []).catch((err) =>
+        logger.error({ err: (err as Error).message }, 'StudySync log notification failed'),
+      );
+    }
+    return entry;
   }
 
   /** Every day of the month, with each member's entry or null. */

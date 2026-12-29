@@ -68,7 +68,7 @@ Backend for **adityaagarwalportfolio.vercel.app**: projects, resume, reviews, co
 Tests: `npm test` (vitest + supertest; never touches a real database).
 
 ### 📚 4. StudySync (`/api/v1/study-sync`)
-DSA study tracker for Aditya, Priyanka and Anushka. One entry per person per date (Asia/Kolkata): a DSA mark (`fire` / `clown`), extra topics and optional hours. Uses the main database (`MONGODB_URI`). Signs logins with `PORTFOLIO_JWT_SECRET`, or `STUDYSYNC_JWT_SECRET` if you set one; with neither, the module answers `503` and the rest keeps running. Only the three members can sign up (`/auth/register`), once each. To reset a password, run `npm run studysync:create-users`. 🔒 = needs `Authorization: Bearer <token>` from `/auth/login`.
+DSA study tracker for Aditya, Priyanka and Anushka. One entry per person per date (Asia/Kolkata): a DSA mark (`fire` / `clown`), extra topics and optional hours. Uses the main database (`MONGODB_URI`). Signs logins with `PORTFOLIO_JWT_SECRET`, or `STUDYSYNC_JWT_SECRET` if you set one; with neither, the module answers `503` and the rest keeps running. Web push: the other two hear about a member's first DSA mark of the day, and anyone who hasn't marked is reminded at 10:00, 15:00, 20:00 and 22:00 IST. The VAPID keys are created on first use and kept in the database. Only the three members can sign up (`/auth/register`), once each. To reset a password, run `npm run studysync:create-users`. 🔒 = needs `Authorization: Bearer <token>` from `/auth/login`.
 
 | Method | Endpoint | Description |
 |---|---|---|
@@ -78,6 +78,8 @@ DSA study tracker for Aditya, Priyanka and Anushka. One entry per person per dat
 | `GET` | `/api/v1/study-sync/members` 🔒 | The three members |
 | `GET` | `/api/v1/study-sync/entries?from=&to=&member=` 🔒 | Everyone's entries (default: this month) |
 | `PATCH` | `/api/v1/study-sync/entries/:date` 🔒 | Create or change **your own** entry; only the fields sent change |
+| `GET` | `/api/v1/study-sync/push/public-key` 🔒 | Key for subscribing to web push |
+| `POST` / `DELETE` | `/api/v1/study-sync/push/subscribe` 🔒 | Turn notifications on / off for a device |
 | `GET` | `/api/v1/study-sync/month?month=YYYY-MM` 🔒 | Planner: every day with each member's entry |
 | `GET` | `/api/v1/study-sync/summary?month=YYYY-MM` 🔒 | Streaks, consistency, leaderboard, hours trend, topics, today's x of 3 |
 

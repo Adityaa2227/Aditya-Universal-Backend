@@ -30,6 +30,43 @@ export const registerSchema = z.object({
     .refine((v) => Buffer.byteLength(v) <= 72, 'Password is too long'),
 });
 
+// Only the browsers' own push services, so the server can't be made to call other addresses.
+const PUSH_HOSTS = ['fcm.googleapis.com', 'android.googleapis.com', 'web.push.apple.com'];
+const PUSH_HOST_SUFFIXES = ['.push.services.mozilla.com', '.push.apple.com', '.notify.windows.com'];
+
+const isPushEndpoint = (value: string): boolean => {
+  try {
+    const { protocol, hostname, port, username, password } = new URL(value);
+    return (
+      protocol === 'https:' &&
+      !port &&
+      !username &&
+      !password &&
+      (PUSH_HOSTS.includes(hostname) || PUSH_HOST_SUFFIXES.some((s) => hostname.endsWith(s)))
+    );
+  } catch {
+    return false;
+  }
+};
+
+const endpoint = z
+  .string()
+  .max(2000)
+  .refine(isPushEndpoint, 'Not a browser push service address')
+  // Stored in the parsed form, which is what the sender will read it as.
+  .transform((value) => new URL(value).href);
+
+const base64url = (min: number, max: number) =>
+  z.string().regex(new RegExp(`^[A-Za-z0-9_-]{${min},${max}}={0,2}$`), 'Invalid key');
+
+/** The browser's PushSubscription as JSON; extra fields like expirationTime are dropped. */
+export const subscriptionSchema = z.object({
+  endpoint,
+  keys: z.object({ p256dh: base64url(80, 100), auth: base64url(16, 50) }),
+});
+
+export const unsubscribeSchema = z.object({ endpoint });
+
 export const dateParamSchema = z.object({ date });
 
 export const monthQuerySchema = z.object({ month: month.optional() });
