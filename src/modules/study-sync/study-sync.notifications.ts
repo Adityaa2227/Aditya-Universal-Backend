@@ -1,7 +1,8 @@
 // What gets sent, and when.
 
+import { AppError } from '../../core/errors/AppError';
 import { logger } from '../../core/utils/logger';
-import { DAY_STARTS_AT_HOUR, todayInIndia } from './study-sync.dates';
+import { addDays, DAY_STARTS_AT_HOUR, todayInIndia } from './study-sync.dates';
 import { MEMBERS, Username } from './study-sync.members';
 import {
   FRIEND_LOGGED_TEXTS,
@@ -12,7 +13,7 @@ import {
   ReminderHour,
 } from './study-sync.messages';
 import { DsaMark, StudyEntry, StudySentNotice } from './study-sync.model';
-import { claimNotice, sendToMembers } from './study-sync.push';
+import { claimCooldown, claimNotice, sendToMembers } from './study-sync.push';
 
 /** Nothing is sent from this hour until the first reminder, however late the server woke. */
 const QUIET_FROM_HOUR = 3;
@@ -115,6 +116,97 @@ export const notifyLogged = async (
   );
 };
 
+const NUDGE_COOLDOWN_MS = 60 * 60 * 1000;
+
+/** "Oye, DSA kiya?" from one member to another, at most once an hour for that pair. */
+export const sendNudge = async (from: Username, to: string): Promise<{ sent: boolean }> => {
+  const target = MEMBERS.find((m) => m.username === to.toLowerCase());
+  if (!target) throw AppError.notFound('No such member');
+  if (target.username === from) throw AppError.badRequest('You can’t nudge yourself');
+
+  const release = await claimCooldown(`nudge:${from}:${target.username}`, NUDGE_COOLDOWN_MS);
+  if (!release) {
+    throw new AppError(
+      `You already nudged ${target.name}. Try again in an hour.`,
+      429,
+      'RATE_LIMIT_EXCEEDED',
+    );
+  }
+
+  const sender = MEMBERS.find((m) => m.username === from)?.name ?? from;
+  let delivered = 0;
+  try {
+    delivered = await sendToMembers([target.username], {
+      title: 'Oye, DSA kiya? 👀',
+      body: `${sender} ka sawaal hai. Jawab log karke do!`,
+      url: '/',
+      tag: `nudge-${from}`,
+    });
+  } finally {
+    // A nudge that reached no device doesn't use up the hour.
+    if (!delivered) await release();
+  }
+  return { sent: delivered > 0 };
+};
+
+const WEEKLY_HOUR = 12;
+
+/** The result of a week, from each member's number of fire days. */
+export const weeklyResult = (fires: Record<Username, number>): { title: string; body: string } => {
+  const counts = MEMBERS.map((m) => ({ name: m.name, fires: fires[m.username] }));
+  const most = Math.max(...counts.map((c) => c.fires));
+  const least = Math.min(...counts.map((c) => c.fires));
+  const names = (n: number) =>
+    counts
+      .filter((c) => c.fires === n)
+      .map((c) => c.name)
+      .join(' & ');
+
+  if (most === 0) {
+    return {
+      title: 'Is hafte koi winner nahi 😶',
+      body: 'Ek bhi 🔥 nahi. Naya hafta, naya chance!',
+    };
+  }
+  if (most === least) {
+    return {
+      title: `🤝 Week tie raha (${most} 🔥 each)`,
+      body: 'Teeno barabar. Agle hafte faisla!',
+    };
+  }
+  return {
+    title: `🏆 Week ka winner: ${names(most)} (${most} 🔥)`,
+    body: `🤡 Week ka clown: ${names(least)} (${least} 🔥). Agle hafte badla lo!`,
+  };
+};
+
+/** Mondays from 12 PM to midnight: the Monday-to-Sunday study week that just ended. */
+export const sendWeeklyResult = async (now = new Date()): Promise<void> => {
+  const monday = todayInIndia(now);
+  const isMonday = new Date(`${monday}T00:00:00Z`).getUTCDay() === 1;
+  // Before noon also covers the small hours of Tuesday, which are still Monday's study day.
+  if (!isMonday || hourInIndia(now) < WEEKLY_HOUR) return;
+
+  const entries = await StudyEntry.find({
+    date: { $gte: addDays(monday, -7), $lte: addDays(monday, -1) },
+  })
+    .select('member dsa')
+    .lean();
+  if (!entries.length) return;
+  if (!(await claimNotice(`weekly:${monday}`))) return;
+
+  const fires = Object.fromEntries(
+    MEMBERS.map((m) => [
+      m.username,
+      entries.filter((e) => e.member === m.username && e.dsa === 'fire').length,
+    ]),
+  ) as Record<Username, number>;
+  await sendToMembers(
+    MEMBERS.map((m) => m.username),
+    { ...weeklyResult(fires), url: '/', tag: `weekly-${monday}` },
+  );
+};
+
 let timer: NodeJS.Timeout | null = null;
 
 /** Checks shortly after start and then every minute (the free plan sleeps and wakes). */
@@ -124,6 +216,9 @@ export const startReminderScheduler = (isConfigured: () => boolean): void => {
     if (!isConfigured()) return;
     sendDueReminders().catch((err) =>
       logger.error({ err: (err as Error).message }, 'StudySync reminders failed'),
+    );
+    sendWeeklyResult().catch((err) =>
+      logger.error({ err: (err as Error).message }, 'StudySync weekly result failed'),
     );
   };
   setTimeout(run, 30 * 1000).unref();

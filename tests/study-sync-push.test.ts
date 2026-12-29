@@ -17,6 +17,8 @@ import {
   dueReminderHour,
   notifyLogged,
   sendDueReminders,
+  sendWeeklyResult,
+  weeklyResult,
 } from '../src/modules/study-sync/study-sync.notifications';
 import { FRIEND_LOGGED_TEXTS, REMINDER_TEXTS } from '../src/modules/study-sync/study-sync.messages';
 import { sendToMembers } from '../src/modules/study-sync/study-sync.push';
@@ -205,7 +207,7 @@ describe('when someone logs', () => {
       .mockRejectedValueOnce(Object.assign(new Error('busy'), { statusCode: 500 }) as never);
     await expect(
       sendToMembers(['aditya', 'anushka'], { title: 't', body: 'b', url: '/', tag: 'x' }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(0);
     expect(remove).toHaveBeenCalledTimes(1);
     expect(remove).toHaveBeenCalledWith({ endpoint: `${ENDPOINT}-aditya` });
   });
@@ -268,5 +270,99 @@ describe('reminders', () => {
     expect(all.length).toBeGreaterThanOrEqual(30);
     expect(new Set(all.map((t) => t.title)).size).toBe(all.length);
     for (const text of all) expect(text.body.toLowerCase()).toContain('log');
+  });
+});
+
+describe('nudge', () => {
+  let cooldowns: Set<string>;
+
+  beforeEach(() => {
+    cooldowns = new Set();
+    vi.spyOn(StudySentNotice, 'updateOne').mockImplementation((async ({ _id }: { _id: string }) => {
+      if (cooldowns.has(_id)) throw Object.assign(new Error('duplicate'), { code: 11000 });
+      cooldowns.add(_id);
+    }) as never);
+    vi.spyOn(StudySentNotice, 'deleteOne').mockImplementation((async ({ _id }: { _id: string }) => {
+      cooldowns.delete(_id);
+    }) as never);
+  });
+
+  const nudge = (to: string) =>
+    request(app)
+      .post(`${API}/nudge/${to}`)
+      .set(...auth);
+
+  it('needs a login', async () => {
+    expect((await request(app).post(`${API}/nudge/aditya`)).status).toBe(401);
+  });
+
+  it('reaches the friend with the sender’s name, once an hour', async () => {
+    const res = await nudge('aditya');
+    expect(res.body.data).toEqual({ sent: true });
+    expect(sentTo()).toEqual([`${ENDPOINT}-aditya`]);
+    expect(payloads()[0]).toMatchObject({
+      title: 'Oye, DSA kiya? 👀',
+      body: 'Priyanka ka sawaal hai. Jawab log karke do!',
+    });
+    expect((await nudge('aditya')).status).toBe(429);
+    expect((await nudge('anushka')).status).toBe(200);
+  });
+
+  it('keeps the hour free when nothing was delivered', async () => {
+    send.mockRejectedValueOnce(Object.assign(new Error('busy'), { statusCode: 500 }) as never);
+    expect((await nudge('aditya')).body.data).toEqual({ sent: false });
+    vi.spyOn(StudyPushSubscription, 'find').mockImplementationOnce((() => query([])) as never);
+    expect((await nudge('aditya')).body.data).toEqual({ sent: false });
+    expect((await nudge('aditya')).body.data).toEqual({ sent: true });
+  });
+
+  it('refuses yourself and unknown names', async () => {
+    expect((await nudge('priyanka')).status).toBe(400);
+    expect((await nudge('mallory')).status).toBe(404);
+  });
+});
+
+describe('weekly winner', () => {
+  it('names the winner and the clown, sharing ties', () => {
+    expect(weeklyResult({ aditya: 3, priyanka: 6, anushka: 4 })).toEqual({
+      title: '🏆 Week ka winner: Priyanka (6 🔥)',
+      body: '🤡 Week ka clown: Aditya (3 🔥). Agle hafte badla lo!',
+    });
+    expect(weeklyResult({ aditya: 5, priyanka: 5, anushka: 1 }).title).toBe(
+      '🏆 Week ka winner: Aditya & Priyanka (5 🔥)',
+    );
+    expect(weeklyResult({ aditya: 4, priyanka: 4, anushka: 4 }).body).not.toContain('clown');
+    expect(weeklyResult({ aditya: 0, priyanka: 0, anushka: 0 }).title).toContain('koi winner nahi');
+  });
+
+  // 9 March 2026 is a Monday.
+  const at = (day: string, time: string) => new Date(`2026-03-${day}T${time}:00+05:30`);
+
+  it('goes to all three once, about Monday to Sunday', async () => {
+    marked = [{ member: 'aditya', dsa: 'fire' }];
+    await sendWeeklyResult(at('09', '12:00'));
+    await sendWeeklyResult(at('09', '23:59'));
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(StudyEntry.find).toHaveBeenCalledWith({
+      date: { $gte: '2026-03-02', $lte: '2026-03-08' },
+    });
+  });
+
+  it.each([
+    ['09', '11:59'],
+    ['10', '00:00'],
+    ['10', '04:00'],
+    ['10', '12:00'],
+    ['08', '12:00'],
+  ])('sends nothing on March %s at %s', async (day, time) => {
+    marked = [{ member: 'aditya', dsa: 'fire' }];
+    await sendWeeklyResult(at(day, time));
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing for a week with no entries', async () => {
+    await sendWeeklyResult(at('09', '13:00'));
+    expect(send).not.toHaveBeenCalled();
+    expect(notices.size).toBe(0);
   });
 });

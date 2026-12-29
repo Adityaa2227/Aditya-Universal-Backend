@@ -61,6 +61,7 @@ export interface IVapidKeys {
 export interface ISentNotice {
   _id: string;
   title?: string; // a reminder's title, so the next one differs
+  at?: Date; // when a nudge was last sent, for its cooldown
   createdAt: Date;
 }
 
@@ -86,7 +87,7 @@ const vapidSchema = new Schema<IVapidKeys>(
 );
 
 const noticeSchema = new Schema<ISentNotice>(
-  { _id: { type: String, required: true }, title: { type: String } },
+  { _id: { type: String, required: true }, title: { type: String }, at: { type: Date } },
   { timestamps: { createdAt: true, updatedAt: false }, versionKey: false },
 );
 

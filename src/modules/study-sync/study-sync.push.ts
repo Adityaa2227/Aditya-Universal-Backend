@@ -75,13 +75,40 @@ export const claimNotice = async (id: string): Promise<boolean> => {
   }
 };
 
-/** Sends to every device of these members. One failing device doesn't stop the others. */
-export const sendToMembers = async (members: Username[], payload: PushPayload): Promise<void> => {
+/**
+ * Claims a slot that opens again after `cooldownMs`. Returns how to give it back, or null if
+ * it is still taken. Atomic: a taken slot makes the upsert collide on _id.
+ */
+export const claimCooldown = async (
+  id: string,
+  cooldownMs: number,
+  now = new Date(),
+): Promise<(() => Promise<void>) | null> => {
+  try {
+    await StudySentNotice.updateOne(
+      { _id: id, at: { $lte: new Date(now.getTime() - cooldownMs) } },
+      { $set: { at: now } },
+      { upsert: true },
+    );
+  } catch (err) {
+    if (isDuplicate(err)) return null;
+    throw err;
+  }
+  return async () => {
+    await StudySentNotice.deleteOne({ _id: id, at: now });
+  };
+};
+
+/**
+ * Sends to every device of these members and returns how many accepted it.
+ * One failing device doesn't stop the others.
+ */
+export const sendToMembers = async (members: Username[], payload: PushPayload): Promise<number> => {
   const devices = await StudyPushSubscription.find({ member: { $in: members } }).lean();
-  if (!devices.length) return;
+  if (!devices.length) return 0;
   const vapidDetails = { subject: VAPID_SUBJECT, ...(await vapidKeys()) };
 
-  await Promise.all(
+  const results = await Promise.all(
     devices.map(async ({ endpoint, p256dh, auth }) => {
       try {
         await webpush.sendNotification(
@@ -89,16 +116,19 @@ export const sendToMembers = async (members: Username[], payload: PushPayload): 
           JSON.stringify(payload),
           { ...SEND_OPTIONS, vapidDetails },
         );
+        return true;
       } catch (err) {
         const status = (err as { statusCode?: number }).statusCode;
         if (status === 404 || status === 410) {
           // The browser dropped this subscription.
           await StudyPushSubscription.deleteOne({ endpoint }).catch(() => undefined);
-          return;
+          return false;
         }
         // Not the whole error: it carries the device's private endpoint.
         logger.warn({ status }, 'StudySync push failed');
+        return false;
       }
     }),
   );
+  return results.filter(Boolean).length;
 };

@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { sendCreated, sendSuccess } from '../../core/utils/response';
 import { MEMBERS, Username } from './study-sync.members';
+import { sendNudge } from './study-sync.notifications';
 import * as push from './study-sync.push';
 import { StudySyncService } from './study-sync.service';
 import { EntriesQuery, EntryInput } from './study-sync.validation';
@@ -60,6 +61,14 @@ export class StudySyncController {
       const { endpoint } = req.body as { endpoint: string };
       await push.unsubscribe(currentMember(res), endpoint);
       sendSuccess(res, null, 'Notifications off for this device');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async nudge(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      sendSuccess(res, await sendNudge(currentMember(res), req.params.username));
     } catch (error) {
       next(error);
     }
