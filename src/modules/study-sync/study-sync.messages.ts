@@ -157,6 +157,20 @@ export const LAST_ONE_TEXT: NotificationText = {
   body: 'Baaki dono ne log kar diya. Jaldi karo!',
 };
 
+/**
+ * Ready-made, for "Send notification" with no context typed in. Written savage on purpose
+ * (unlike the rest of this file): that feature's whole point is a friend-group roast, not a
+ * polite reminder. Carries no name, sender or otherwise - it reads like any other notice.
+ */
+export const SAVAGE_TEXTS: NotificationText[] = [
+  { title: 'Oye nalayak! 📵', body: 'Reels band kar aur DSA khol. Ek problem solve kar, phir log kar.' },
+  { title: 'Abe DSA bhool gaya kya? 🙄', body: 'Itna bhi busy nahi hai tu. Ek question khol aur log kar.' },
+  { title: 'Padhle bsdk 😤', body: 'Mummy ko pata chala toh gayi izzat. Ek question khol aur log kar.' },
+  { title: 'Chomu mat ban 🤡', body: 'Streak todne ka mann hai kya? DSA khol, solve kar, log kar.' },
+  { title: 'Placement aa rahe hai, tu so raha hai? 😴', body: 'Uth, ek array solve kar. Log karna mat bhoolna.' },
+  { title: 'Neighbours bhi tujhse better padh rahe 🙃', body: 'Izzat bacha le, ek DSA problem nikaal aur log kar.' },
+];
+
 /** For the day after a clown mark, when there is no AI text. */
 export const ROAST_TEXTS: NotificationText[] = [
   {

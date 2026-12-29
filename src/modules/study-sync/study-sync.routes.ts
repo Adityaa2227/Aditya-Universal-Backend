@@ -15,6 +15,7 @@ import {
   entryInputSchema,
   loginSchema,
   monthQuerySchema,
+  notifySchema,
   registerSchema,
   subscriptionSchema,
   taskParamSchema,
@@ -90,6 +91,7 @@ router.get('/push/public-key', C.publicKey);
 router.post('/push/subscribe', validateRequest({ body: subscriptionSchema }), C.subscribe);
 router.delete('/push/subscribe', validateRequest({ body: unsubscribeSchema }), C.unsubscribe);
 router.post('/nudge/:username', C.nudge);
+router.post('/notify', validateRequest({ body: notifySchema }), C.notify);
 router.get('/tasks', C.listTasks);
 router.post('/tasks', validateRequest({ body: createTaskSchema }), withTaskIndexes, C.createTask);
 router.patch(

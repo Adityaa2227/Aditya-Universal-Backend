@@ -2,9 +2,10 @@ import { Request, Response, NextFunction } from 'express';
 import { sendCreated, sendSuccess } from '../../core/utils/response';
 import { MEMBERS, Username } from './study-sync.members';
 import { sendNudge } from './study-sync.notifications';
+import { sendNotify } from './study-sync.notify';
 import * as push from './study-sync.push';
 import { StudySyncService } from './study-sync.service';
-import { EntriesQuery, EntryInput } from './study-sync.validation';
+import { EntriesQuery, EntryInput, NotifyInput } from './study-sync.validation';
 import { remindTask } from './study-sync.notifications';
 import { createTask, deleteTask, listTasks, updateTask } from './study-sync.tasks';
 import { CreateTaskInput, UpdateTaskInput } from './study-sync.validation';
@@ -115,6 +116,15 @@ export class StudySyncController {
   public static async nudge(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       sendSuccess(res, await sendNudge(currentMember(res), req.params.username));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async notify(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { to, context } = req.body as NotifyInput;
+      sendSuccess(res, await sendNotify(currentMember(res), to, context ?? null));
     } catch (error) {
       next(error);
     }
