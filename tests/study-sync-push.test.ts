@@ -200,6 +200,17 @@ describe('when someone logs', () => {
     for (const text of FRIEND_LOGGED_TEXTS) expect(text.body).toContain('{name}');
   });
 
+  it('does not notify again when a cleared log is marked a second time the same day', async () => {
+    await save(todayInIndia(), { dsa: 'fire' });
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+
+    await save(todayInIndia(), { dsa: null, topics: [], hours: null });
+    expect(send).toHaveBeenCalledTimes(2); // clearing never notifies
+
+    await save(todayInIndia(), { dsa: 'fire' });
+    expect(send).toHaveBeenCalledTimes(2); // same day already claimed, so no second round
+  });
+
   it('says nothing for a past day, or for topics alone', async () => {
     await save('2026-01-05', { dsa: 'fire' });
     await save(todayInIndia(), { topics: ['AI'] });

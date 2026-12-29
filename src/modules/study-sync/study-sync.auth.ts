@@ -18,13 +18,17 @@ const jwtSecret = (): string | undefined => env.STUDYSYNC_JWT_SECRET || env.PORT
 /** Without a secret the module stays off instead of breaking the backend. */
 export const isStudySyncConfigured = (): boolean => Boolean(jwtSecret());
 
-/** `pv` = when the password was last changed, so a new password logs out old sessions. */
+/**
+ * `pv` = when the password was last changed, so a new password logs out old sessions.
+ * No `expiresIn`: StudySync keeps people logged in until they log out or change their
+ * password, not on a timer. A token issued before this change keeps its original 30-day
+ * expiry — only newly issued tokens are affected.
+ */
 export const signMemberToken = (username: Username, passwordChangedAt: Date): string =>
   jwt.sign({ pv: passwordChangedAt.getTime() }, jwtSecret() as string, {
     algorithm: ALGORITHM,
     audience: AUDIENCE,
     subject: username,
-    expiresIn: '30d',
   });
 
 /** Requires "Authorization: Bearer <token>". The username is stored on res.locals.member. */
