@@ -123,8 +123,9 @@ export interface IVapidKeys {
 /** A notification already handled. The _id is what was sent, so it can't be sent twice. */
 export interface ISentNotice {
   _id: string;
-  title?: string; // a reminder's title, so the next one differs
+  title?: string; // a reminder's title (or a "Send notification" pick/topic), so the next one differs
   at?: Date; // when a nudge was last sent, for its cooldown
+  history?: { title: string; body: string }[]; // last few "Send notification" texts sent to one recipient, for anti-repeat
   createdAt: Date;
 }
 
@@ -150,7 +151,12 @@ const vapidSchema = new Schema<IVapidKeys>(
 );
 
 const noticeSchema = new Schema<ISentNotice>(
-  { _id: { type: String, required: true }, title: { type: String }, at: { type: Date } },
+  {
+    _id: { type: String, required: true },
+    title: { type: String },
+    at: { type: Date },
+    history: { type: [{ title: String, body: String }], default: undefined },
+  },
   { timestamps: { createdAt: true, updatedAt: false }, versionKey: false },
 );
 

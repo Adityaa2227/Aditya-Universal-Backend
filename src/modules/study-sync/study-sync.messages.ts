@@ -158,18 +158,60 @@ export const LAST_ONE_TEXT: NotificationText = {
 };
 
 /**
- * Ready-made, for "Send notification" with no context typed in. Written savage on purpose
- * (unlike the rest of this file): that feature's whole point is a friend-group roast, not a
- * polite reminder. Carries no name, sender or otherwise - it reads like any other notice.
+ * Ready-made, for "Send notification" with no context typed in, only as a fallback when the
+ * AI can't write one. Written savage on purpose (unlike the rest of this file): that feature's
+ * whole point is a friend-group roast, not a polite reminder. Carries no name, sender or
+ * otherwise - it reads like any other notice. Gender-neutral throughout (no "gaya/gayi",
+ * "raha/rahi hai" about the reader); reels gets at most one line, same as the rest of the file.
  */
 export const SAVAGE_TEXTS: NotificationText[] = [
   { title: 'Oye nalayak! 📵', body: 'Reels band kar aur DSA khol. Ek problem solve kar, phir log kar.' },
-  { title: 'Abe DSA bhool gaya kya? 🙄', body: 'Itna bhi busy nahi hai tu. Ek question khol aur log kar.' },
+  { title: 'Abe DSA yaad hai na? 🙄', body: 'Itna bhi busy nahi hai tu. Ek question khol aur log kar.' },
   { title: 'Padhle bsdk 😤', body: 'Mummy ko pata chala toh gayi izzat. Ek question khol aur log kar.' },
   { title: 'Chomu mat ban 🤡', body: 'Streak todne ka mann hai kya? DSA khol, solve kar, log kar.' },
-  { title: 'Placement aa rahe hai, tu so raha hai? 😴', body: 'Uth, ek array solve kar. Log karna mat bhoolna.' },
+  { title: 'Placement aa rahe hai, tu free hai kya? 😴', body: 'Uth, ek array solve kar. Log karna mat bhoolna.' },
   { title: 'Neighbours bhi tujhse better padh rahe 🙃', body: 'Izzat bacha le, ek DSA problem nikaal aur log kar.' },
+  { title: 'Bhai kaam dhanda kuch hai? 🫠', body: 'DSA padhne ka time nikaal, warna jar bharega. Chalo abhi.' },
+  { title: 'Streak ka RIP mat karwa 💀', body: 'Ek problem solve kar aur izzat bacha le. Log kar.' },
+  { title: 'Excuse factory band kar 🏭', body: 'Bahane kaafi ho gaye. Ab DSA khol aur solve kar.' },
+  { title: 'Clown ban-ne ka shauk hai kya? 🤡', body: 'Aaj serious ho ja. Ek question nikaal aur log kar.' },
+  { title: 'Interview wale intezaar nahi karenge ⏳', body: 'Der mat kar, DSA khol aur ek problem solve kar.' },
+  { title: 'Jar mein paisa daalna hai kya? 💸', body: 'Nahi toh ek problem solve kar aur log kar.' },
+  { title: 'Bas ek excuse aur chahiye tha na? 🙄', body: 'Nahi milega. Ab DSA khol aur log kar de.' },
+  { title: 'Procrastination ka naya record 🏆', body: 'Tod de usko bhi. Ek question solve kar aur log kar.' },
+  { title: 'Ye bahana bhi purana ho gaya 😏', body: 'Ek array utha aur abhi solve kar.' },
+  { title: 'Mummy poochegi padhai kaisi chal rahi 👩', body: 'Jhooth mat bol, sach mein padh le. DSA khol.' },
+  { title: 'Aaj bhi kal pe taal diya kya? ⏳', body: 'Kal kabhi nahi aata. Abhi ek problem solve kar.' },
+  { title: 'Lazy champion ki trophy wapas kar de 🏅', body: 'Ek question solve kar aur log kar.' },
+  { title: 'DSA abhi bhi wait kar raha hai tera 🕰️', body: 'Patience khatam ho rahi hai. Khol aur solve kar.' },
+  { title: 'Confidence hai, preparation kahan hai 😬', body: 'Dono chahiye. Pehle ek question solve kar.' },
+  { title: 'Group mein sabse peeche mat reh 📉', body: 'Ek problem solve kar aur race mein wapas aa.' },
+  { title: 'Bahane ki degree ho gayi teri 🎓', body: 'Ab practical kar: DSA khol aur solve kar.' },
+  { title: 'Overthinking band, DSA on 🔛', body: 'Bas soch mat, solve kar aur log kar de.' },
+  { title: 'Dimag chal raha hai, haath nahi 🧠', body: 'Dono chalaa. Ek problem solve kar aur log kar.' },
+  { title: 'Aaj bhi zero problem solve kiya? 0️⃣', body: 'Sharam aani chahiye. Ek question abhi solve kar.' },
+  { title: 'Tu bhi SDE ban sakta hai, trust kar 💪', body: 'Bas aaj se shuru kar. Ek problem solve kar.' },
+  { title: 'Excuses ka stock khatam ho gaya 📅', body: 'Ab DSA khol aur solve kar.' },
+  { title: 'Chutti ka mood hai, par chutti nahi hai 🏖️', body: 'Ek problem solve kar aur log kar.' },
+  { title: 'Snooze bahut ho gaya, ab solve kar ⏰', body: 'DSA khol, ek question nipta, log kar.' },
+  { title: 'Leaderboard mein tera naam neeche hai 📊', body: 'Upar aana hai toh ek problem solve kar.' },
 ];
+
+/**
+ * Topics for "Send notification" with no context: the server picks one per send (never the
+ * same one twice in a row for the same recipient) and hands it to the AI, so an empty-box
+ * send stays varied instead of circling back to one favourite subject.
+ */
+export const NOTIFY_TOPICS = [
+  'food delivery apps, Zomato/Swiggy style',
+  'cricket commentary',
+  'a Bollywood movie line',
+  'chai time',
+  'placements and interviews',
+  'the group streak and the penalty jar',
+  'exam-night energy',
+  'a DSA pun (arrays, recursion, stack overflow)',
+] as const;
 
 /** For the day after a clown mark, when there is no AI text. */
 export const ROAST_TEXTS: NotificationText[] = [

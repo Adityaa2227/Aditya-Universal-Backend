@@ -7,8 +7,10 @@ import jwt from 'jsonwebtoken';
 import webpush from 'web-push';
 import { app } from '../src/app';
 import { executeFormFillerFallbackText } from '../src/modules/form-filler/form-filler.ai';
-import { SAVAGE_TEXTS } from '../src/modules/study-sync/study-sync.messages';
+import { NOTIFY_TOPICS, SAVAGE_TEXTS } from '../src/modules/study-sync/study-sync.messages';
 import {
+  StudyEntry,
+  StudyLeave,
   StudyMember,
   StudyPushSubscription,
   StudySentNotice,
@@ -37,7 +39,7 @@ const query = <T>(value: T) => {
 
 let send: ReturnType<typeof vi.fn>;
 let lastClaimAt: Map<string, Date>;
-let lastRandomTitle: string | undefined;
+let docs: Map<string, Row>;
 
 const aiReply = (title = 'AI title', body = 'AI body log karo') =>
   JSON.stringify({ title, body });
@@ -51,7 +53,7 @@ beforeEach(() => {
   ai.mockResolvedValue({ text: aiReply(), provider: 'test', model: 'test' });
 
   lastClaimAt = new Map();
-  lastRandomTitle = undefined;
+  docs = new Map();
 
   vi.spyOn(StudyMember, 'findOne').mockImplementation((() =>
     query({ passwordChangedAt: new Date(1) })) as never);
@@ -66,27 +68,33 @@ beforeEach(() => {
     query({ publicKey: 'public-key', privateKey: 'private-key' })) as never);
   send = vi.spyOn(webpush, 'sendNotification').mockResolvedValue({} as never) as never;
 
-  // claimCooldown's real conditional update: `{_id, at: {$lte: cutoff}}` upserted, so it
-  // fails (duplicate) while the last claim is newer than the cutoff the caller computed.
+  // No past entries or leave by default: memberFacts() sees a clean slate unless a test
+  // overrides these.
+  vi.spyOn(StudyEntry, 'find').mockImplementation((() => query([])) as never);
+  vi.spyOn(StudyLeave, 'find').mockImplementation((() => query([])) as never);
+
+  // A generic doc store: `{_id, at: {$lte: cutoff}}` is claimCooldown's conditional claim
+  // (used for the double-tap guard), everything else is a plain `{_id}` upsert-merge of
+  // $set, used by the topic/last-random/history trackers below.
   vi.spyOn(StudySentNotice, 'updateOne').mockImplementation((async (
     filter: Row & { at?: { $lte: Date } },
     update: { $set?: Row },
   ) => {
     const id = filter._id as string;
-    if (id === 'notify:lastRandom') {
-      lastRandomTitle = update.$set?.title as string | undefined;
+    if (filter.at?.$lte !== undefined) {
+      const cutoff = filter.at.$lte;
+      const existing = lastClaimAt.get(id);
+      if (existing && existing > cutoff) {
+        throw Object.assign(new Error('duplicate'), { code: 11000 });
+      }
+      lastClaimAt.set(id, new Date());
       return {};
     }
-    const cutoff = filter.at?.$lte;
-    const existing = lastClaimAt.get(id);
-    if (cutoff && existing && existing > cutoff) {
-      throw Object.assign(new Error('duplicate'), { code: 11000 });
-    }
-    lastClaimAt.set(id, new Date());
+    docs.set(id, { ...(docs.get(id) ?? {}), ...update.$set });
     return {};
   }) as never);
-  vi.spyOn(StudySentNotice, 'findById').mockImplementation((() =>
-    query(lastRandomTitle ? { title: lastRandomTitle } : null)) as never);
+  vi.spyOn(StudySentNotice, 'findById').mockImplementation(((id: string) =>
+    query(docs.get(id) ?? null)) as never);
 });
 
 afterEach(() => vi.useRealTimers());
@@ -104,6 +112,7 @@ const notify = (as: string, body: object) =>
 
 const sentTo = () => send.mock.calls.map((c) => (c[0] as { endpoint: string }).endpoint);
 const payloads = () => send.mock.calls.map((c) => JSON.parse(c[1] as string));
+const prompts = () => ai.mock.calls.map((c) => c[0].userPrompt as string);
 
 describe('send notification', () => {
   it('needs a login', async () => {
@@ -135,10 +144,19 @@ describe('send notification', () => {
     expect(JSON.stringify(payloads())).not.toContain('Aditya');
 
     // The AI only ever saw the context and the friend's first name.
-    const prompts = ai.mock.calls.map((c) => c[0].userPrompt as string);
-    expect(prompts[0]).toContain('padhle bsdk ke dsa');
-    expect(prompts[0]).toContain('Priyanka');
-    expect(prompts[0]).not.toContain('Anushka');
+    expect(prompts()[0]).toContain('padhle bsdk ke dsa');
+    expect(prompts()[0]).toContain('Priyanka');
+    expect(prompts()[0]).not.toContain('Anushka');
+  });
+
+  it('with a context, tells the AI not to repeat a text it sent this recipient before', async () => {
+    const first = await notify('aditya', { to: ['priyanka'], context: 'go study' });
+    expect(first.status).toBe(200);
+    await clearDoubleTapGuard();
+    const second = await notify('aditya', { to: ['priyanka'], context: 'go study again' });
+    expect(second.status).toBe(200);
+    expect(prompts()[1]).toContain('Do not repeat');
+    expect(prompts()[1]).toContain(first.body.data.priyanka.title);
   });
 
   it('sends to only the recipients named, one is allowed', async () => {
@@ -148,16 +166,53 @@ describe('send notification', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it('with no context, sends one of the ready-made texts, also with no name', async () => {
+  it('with no context, the AI writes a fresh, personalized text for each recipient', async () => {
+    ai.mockResolvedValueOnce({ text: aiReply('Priyanka pick', 'Chalo khol lo'), provider: 't', model: 'm' }).mockResolvedValueOnce(
+      { text: aiReply('Anushka pick', 'DSA time hai'), provider: 't', model: 'm' },
+    );
     const res = await notify('aditya', { to: ['priyanka', 'anushka'] });
     expect(res.status).toBe(200);
-    expect(ai).not.toHaveBeenCalled();
-    const titles = SAVAGE_TEXTS.map((t) => t.title);
-    expect(titles).toContain(res.body.data.priyanka.title);
-    expect(res.body.data.priyanka).toEqual(res.body.data.anushka); // same random pick, sent to both
+    expect(res.body.data.priyanka).toMatchObject({ title: 'Priyanka pick', body: 'Chalo khol lo' });
+    expect(res.body.data.anushka).toMatchObject({ title: 'Anushka pick', body: 'DSA time hai' });
+    expect(JSON.stringify(payloads())).not.toContain('Aditya');
+
+    // Each call carries a topic, whether the recipient has already logged today, and their streak.
+    expect(prompts()[0]).toContain('Topic to build the joke around');
+    expect(prompts()[0]).toContain('Already logged today');
+    expect(prompts()[0]).toContain('Current fire streak');
   });
 
-  it('never repeats the same ready-made text twice in a row', async () => {
+  it('with no context, never picks the same topic twice in a row for one recipient', async () => {
+    let previousTopic: string | undefined;
+    for (let i = 0; i < 20; i += 1) {
+      await notify('aditya', { to: ['priyanka'] });
+      const topicLine = prompts().at(-1)?.split('\n').find((l) => l.startsWith('Topic to build'));
+      const topic = NOTIFY_TOPICS.find((t) => topicLine?.includes(t));
+      expect(topic).toBeDefined();
+      if (previousTopic !== undefined) expect(topic).not.toBe(previousTopic);
+      previousTopic = topic;
+      await clearDoubleTapGuard();
+    }
+  });
+
+  it('with no context, falls back to a ready-made text (and still sends, 200) when the AI fails', async () => {
+    ai.mockRejectedValueOnce(new Error('all providers failed'));
+    const res = await notify('aditya', { to: ['priyanka'] });
+    expect(res.status).toBe(200);
+    expect(res.body.data.priyanka.sent).toBe(true);
+    expect(SAVAGE_TEXTS.map((t) => t.title)).toContain(res.body.data.priyanka.title);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('with no context, falls back to a ready-made text when the AI reply is unusable', async () => {
+    ai.mockResolvedValueOnce({ text: 'not json at all', provider: 't', model: 'm' });
+    const res = await notify('aditya', { to: ['priyanka'] });
+    expect(res.status).toBe(200);
+    expect(SAVAGE_TEXTS.map((t) => t.title)).toContain(res.body.data.priyanka.title);
+  });
+
+  it('never repeats the same ready-made fallback text twice in a row for one recipient', async () => {
+    ai.mockRejectedValue(new Error('AI always down for this test'));
     let previousTitle: string | undefined;
     for (let i = 0; i < 20; i += 1) {
       const res = await notify('aditya', { to: ['priyanka'] });
@@ -202,7 +257,7 @@ describe('send notification', () => {
     expect(send).toHaveBeenCalledTimes(6);
   });
 
-  it('sends nothing and reports a clear error when the AI reply is unusable', async () => {
+  it('with a context, sends nothing and reports a clear error when the AI reply is unusable', async () => {
     ai.mockResolvedValueOnce({ text: 'not json at all', provider: 't', model: 'm' });
     const res = await notify('aditya', { to: ['priyanka', 'anushka'], context: 'go study' });
     expect(res.status).toBe(503);
@@ -210,7 +265,7 @@ describe('send notification', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('sends nothing when every AI provider fails', async () => {
+  it('with a context, sends nothing when every AI provider fails', async () => {
     ai.mockRejectedValueOnce(new Error('all providers failed'));
     const res = await notify('aditya', { to: ['priyanka'], context: 'go study' });
     expect(res.status).toBe(503);
