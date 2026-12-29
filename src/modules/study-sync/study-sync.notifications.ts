@@ -4,6 +4,7 @@ import { AppError } from '../../core/errors/AppError';
 import { logger } from '../../core/utils/logger';
 import { addDays, DAY_STARTS_AT_HOUR, todayInIndia } from './study-sync.dates';
 import { MEMBERS, Username } from './study-sync.members';
+import { dayTexts, writeDayTexts, yesterdayOf } from './study-sync.ai';
 import {
   FRIEND_LOGGED_TEXTS,
   LAST_ONE_TEXT,
@@ -11,6 +12,7 @@ import {
   REMINDER_HOURS,
   REMINDER_TEXTS,
   ReminderHour,
+  ROAST_TEXTS,
 } from './study-sync.messages';
 import { DsaMark, StudyEntry, StudySentNotice } from './study-sync.model';
 import { claimCooldown, claimNotice, sendToMembers } from './study-sync.push';
@@ -37,20 +39,28 @@ export const dueReminderHour = (now: Date): ReminderHour | null => {
   return [...REMINDER_HOURS].reverse().find((h) => intoDay(h) <= elapsed) ?? null;
 };
 
-/** Rotates by day and member, and never repeats the title this member got last. */
+/**
+ * Today's AI text for this time. Otherwise a written one (a roast after a clown day),
+ * rotating by day and member and never repeating the title this member got last.
+ */
 const pickText = async (
   id: string,
   username: Username,
   date: string,
   hour: ReminderHour,
 ): Promise<NotificationText> => {
+  const written = (await dayTexts(username, date))?.reminders[REMINDER_HOURS.indexOf(hour)];
+  if (written) return written;
+  const day = Date.parse(`${date}T00:00:00Z`) / 86_400_000;
+  if ((await yesterdayOf(username, date)) === 'clown') {
+    return ROAST_TEXTS[(day + REMINDER_HOURS.indexOf(hour)) % ROAST_TEXTS.length];
+  }
   const last = await StudySentNotice.findOne({
     _id: { $regex: `^reminder:${username}:`, $ne: id },
   })
     .sort({ createdAt: -1 })
     .lean();
   const pool = REMINDER_TEXTS[hour];
-  const day = Date.parse(`${date}T00:00:00Z`) / 86_400_000;
   let index = (day + MEMBERS.findIndex((m) => m.username === username)) % pool.length;
   if (pool[index].title === last?.title) index = (index + 1) % pool.length;
   return pool[index];
@@ -96,7 +106,7 @@ export const notifyLogged = async (
   const day = Date.parse(`${date}T00:00:00Z`) / 86_400_000;
 
   await Promise.all(
-    MEMBERS.map(({ username }, index) => {
+    MEMBERS.map(async ({ username }, index) => {
       if (username === member) return undefined;
       let text: NotificationText;
       if (marked.has(username)) {
@@ -107,8 +117,11 @@ export const notifyLogged = async (
       } else if (waiting === 1) {
         text = LAST_ONE_TEXT;
       } else {
-        // Rotates by day and recipient.
-        const nudge = FRIEND_LOGGED_TEXTS[(day + index) % FRIEND_LOGGED_TEXTS.length];
+        // The recipient's AI lines if there are any; each friend gets them a different one.
+        const own = (await dayTexts(username, date))?.nudges;
+        const pool = own?.length ? own : FRIEND_LOGGED_TEXTS;
+        const friend = MEMBERS.findIndex((m) => m.username === member);
+        const nudge = pool[(day + index + friend) % pool.length];
         text = { title: nudge.title, body: nudge.body.replace('{name}', name) };
       }
       return sendToMembers([username], { ...text, url: '/', tag });
@@ -216,6 +229,9 @@ export const startReminderScheduler = (isConfigured: () => boolean): void => {
     if (!isConfigured()) return;
     sendDueReminders().catch((err) =>
       logger.error({ err: (err as Error).message }, 'StudySync reminders failed'),
+    );
+    writeDayTexts().catch((err) =>
+      logger.error({ err: (err as Error).message }, 'StudySync AI texts failed'),
     );
     sendWeeklyResult().catch((err) =>
       logger.error({ err: (err as Error).message }, 'StudySync weekly result failed'),

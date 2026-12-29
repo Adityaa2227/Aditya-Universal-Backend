@@ -7,6 +7,7 @@ import webpush from 'web-push';
 import { app } from '../src/app';
 import { todayInIndia } from '../src/modules/study-sync/study-sync.dates';
 import {
+  StudyDayTexts,
   StudyEntry,
   StudyMember,
   StudyPushSubscription,
@@ -48,6 +49,7 @@ beforeEach(() => {
   vi.restoreAllMocks();
   notices = new Set();
   lastTitle = undefined;
+  vi.spyOn(StudyDayTexts, 'findById').mockImplementation((() => query(null)) as never);
   vi.spyOn(StudySentNotice, 'findOne').mockImplementation((() => {
     const q = { sort: () => q, lean: async () => (lastTitle ? { title: lastTitle } : null) };
     return q;

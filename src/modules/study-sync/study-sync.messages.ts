@@ -140,3 +140,30 @@ export const LAST_ONE_TEXT: NotificationText = {
   title: 'Sirf tumhara log baaki hai 😬',
   body: 'Baaki dono ne log kar diya. Jaldi karo!',
 };
+
+/** For the day after a clown mark, when there is no AI text. */
+export const ROAST_TEXTS: NotificationText[] = [
+  {
+    title: 'Kal ka 🤡 yaad hai? 👀',
+    body: 'Aaj badla lene ka din hai. Ek problem solve karo aur 🔥 log karo.',
+  },
+  {
+    title: 'Kal DSA ko ghost kiya 👻',
+    body: 'Aaj reply toh banta hai. Question kholo, phir log karo.',
+  },
+  {
+    title: 'Kal ka order cancel ho gaya 🛵',
+    body: 'Aaj dobara try karo: 1 DSA problem. Deliver karke log karo.',
+  },
+  {
+    title: 'Clown wali cap utaar do 🎪',
+    body: 'Ek solved question aur izzat wapas. Phir log karo.',
+  },
+  { title: 'Kal chhutti thi kya? 🏖️', body: 'Aaj attendance lagao. Padho aur log karo.' },
+  { title: 'Array ne kal wait kiya 🥲', body: 'Aaj mana mat karna. Ek problem, phir log.' },
+  {
+    title: 'Ek 🤡 kaafi hai na? 😏',
+    body: 'Do ho gaye toh trend ban jayega. Aaj padho aur log karo.',
+  },
+  { title: 'Comeback ka time hai 🎬', body: 'Kal flop, aaj hit. DSA kholo aur log karo.' },
+];

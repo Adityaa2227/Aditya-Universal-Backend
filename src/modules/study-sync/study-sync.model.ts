@@ -98,6 +98,51 @@ export const StudyPushSubscription = model<IPushSubscription>(
 export const StudyVapidKeys = model<IVapidKeys>('StudySyncVapidKeys', vapidSchema);
 export const StudySentNotice = model<ISentNotice>('StudySyncSentNotice', noticeSchema);
 
+/** One member's AI-written notification texts for one study day. */
+export interface IDayTexts {
+  _id: string; // member:date
+  member: Username;
+  date: string;
+  attempts: number;
+  at: Date; // last attempt
+  texts: {
+    reminders: ({ title: string; body: string } | null)[]; // one per reminder hour
+    nudges: { title: string; body: string }[]; // for when a friend logs
+  } | null;
+  createdAt: Date;
+}
+
+const TEXTS_KEPT_SECONDS = 14 * 24 * 60 * 60;
+
+const dayTextsSchema = new Schema<IDayTexts>(
+  {
+    _id: { type: String, required: true },
+    member: { type: String, enum: USERNAMES, required: true },
+    date: { type: String, required: true },
+    attempts: { type: Number, default: 0 },
+    at: { type: Date },
+    texts: { type: Schema.Types.Mixed, default: null },
+  },
+  { timestamps: { createdAt: true, updatedAt: false }, versionKey: false },
+);
+dayTextsSchema.index({ createdAt: 1 }, { expireAfterSeconds: TEXTS_KEPT_SECONDS });
+dayTextsSchema.index({ member: 1, date: 1 });
+
+export const StudyDayTexts = model<IDayTexts>('StudySyncDayTexts', dayTextsSchema);
+
+let textIndexes: Promise<void> | null = null;
+
+export const ensureTextIndexes = (): Promise<void> => {
+  textIndexes ??= StudyDayTexts.createIndexes().then(
+    () => undefined,
+    (err) => {
+      textIndexes = null;
+      throw err;
+    },
+  );
+  return textIndexes;
+};
+
 let pushIndexes: Promise<void> | null = null;
 
 /** Kept apart from the entry indexes, so a push problem can never stop an entry being saved. */

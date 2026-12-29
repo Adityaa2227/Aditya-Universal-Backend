@@ -1,0 +1,198 @@
+// AI-written notification texts: one call per member per study day, stored, then read when
+// sending. Sending never waits for the AI; anything missing uses the written texts.
+
+import { z } from 'zod';
+import { logger } from '../../core/utils/logger';
+import { executeFormFillerFallbackText } from '../form-filler/form-filler.ai';
+import { addDays, todayInIndia } from './study-sync.dates';
+import { MEMBERS, Username } from './study-sync.members';
+import { NotificationText, REMINDER_HOURS } from './study-sync.messages';
+import {
+  ensureTextIndexes,
+  IDayTexts,
+  StudyDayTexts,
+  StudyEntry,
+  StudyPushSubscription,
+} from './study-sync.model';
+import { streaks } from './study-sync.stats';
+
+const NUDGE_COUNT = 4;
+const MAX_ATTEMPTS = 2; // one try and one retry
+const RETRY_AFTER_MS = 15 * 60 * 1000;
+const AI_TIMEOUT_MS = 45 * 1000;
+
+const SYSTEM_PROMPT = `You write phone notifications for a small DSA study tracker, in the playful, pushy style of Zomato or Swiggy.
+Rules:
+- Hinglish written in English letters. Short and funny.
+- Never assume the reader's or a friend's gender (avoid forms like "karega/karegi", "gaya/gayi" about a person).
+- You may roast ONLY skipped study. Never mention looks, family, intelligence, gender, religion, caste, money or health. No swearing, no insults.
+- No links.
+- Title at most 50 characters, body at most 120.
+- Every body ends with a push to study or to log it.
+Reply with ONE JSON object and nothing else:
+{"reminders":[{"title":"...","body":"..."}],"nudges":[{"title":"...","body":"..."}]}
+"reminders" has exactly ${REMINDER_HOURS.length} items, one for each of these times in order (India): 11am, 1pm, 4pm, 6pm, 8pm, 10pm, midnight, 2am.
+"nudges" has exactly ${NUDGE_COUNT} items, used when a friend has logged today and the reader has not. Each body contains {name} where the friend's name goes, and says nothing about yesterday or about how the friend's day went.`;
+
+export type Yesterday = 'fire' | 'clown' | 'not logged';
+
+const MOOD: Record<Yesterday, string> = {
+  fire: 'Yesterday was fire. Hype them up to keep the streak going.',
+  clown: 'Yesterday was a clown day. Roast them about skipping study, to get them studying today.',
+  'not logged': 'Yesterday was not logged at all. Tease them for forgetting.',
+};
+
+export const yesterdayOf = async (member: Username, date: string): Promise<Yesterday> => {
+  const entries = await StudyEntry.find({ date: addDays(date, -1) })
+    .select('member dsa')
+    .lean();
+  return entries.find((e) => e.member === member)?.dsa ?? 'not logged';
+};
+
+const textSchema = z
+  .object({
+    title: z.string().trim().min(1).max(50),
+    body: z.string().trim().min(1).max(120),
+  })
+  .refine(
+    (t) =>
+      !/https?:|www\.|\b[a-z0-9-]+\.(com|in|io|net|org|app|ly|me|co)\b/i.test(
+        `${t.title} ${t.body}`,
+      ),
+  );
+
+const replySchema = z.object({
+  reminders: z.array(z.unknown()).catch([]),
+  nudges: z.array(z.unknown()).catch([]),
+});
+
+const same = (text: string): string => text.toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** Keeps what is valid and new. A rejected reminder leaves a null in its time slot. */
+export const parseTexts = (
+  reply: string,
+  recent: NotificationText[],
+): NonNullable<IDayTexts['texts']> | null => {
+  let json: unknown;
+  try {
+    json = JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1));
+  } catch {
+    return null;
+  }
+  const parsed = replySchema.safeParse(json);
+  if (!parsed.success) return null;
+
+  const used = new Set(recent.flatMap((t) => [same(t.title), same(t.body)]));
+  const accept = (item: unknown): NotificationText | null => {
+    const text = textSchema.safeParse(item);
+    if (!text.success) return null;
+    const { title, body } = text.data;
+    if (used.has(same(title)) || used.has(same(body))) return null;
+    used.add(same(title)).add(same(body));
+    return { title, body };
+  };
+
+  const reminders = REMINDER_HOURS.map((_, i) => accept(parsed.data.reminders[i]));
+  const nudges = parsed.data.nudges
+    .slice(0, NUDGE_COUNT)
+    .map(accept)
+    .filter((t): t is NotificationText => t !== null)
+    // A friend-logged notice must name the friend and never bring up a clown mark.
+    .filter((t) => t.body.includes('{name}') && !/clown|🤡/i.test(`${t.title} ${t.body}`));
+  return reminders.some(Boolean) || nudges.length ? { reminders, nudges } : null;
+};
+
+/** True if this run may call the AI for this member today. */
+const claimAttempt = async (id: string, member: Username, date: string, now: Date) => {
+  try {
+    await StudyDayTexts.updateOne(
+      {
+        _id: id,
+        texts: null,
+        attempts: { $lt: MAX_ATTEMPTS },
+        at: { $lte: new Date(now.getTime() - RETRY_AFTER_MS) },
+      },
+      { $set: { member, date, at: now }, $inc: { attempts: 1 } },
+      { upsert: true },
+    );
+    return true;
+  } catch (err) {
+    if ((err as { code?: number }).code === 11000) return false; // done, spent or too soon
+    throw err;
+  }
+};
+
+const askAi = async (userPrompt: string): Promise<string> => {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('AI timed out')), AI_TIMEOUT_MS);
+  });
+  try {
+    const request = executeFormFillerFallbackText({
+      systemPrompt: SYSTEM_PROMPT,
+      userPrompt,
+      temperature: 0.9,
+      maxTokens: 2500,
+    });
+    return (await Promise.race([request, timeout])).text;
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+const writeFor = async (member: Username, name: string, date: string, now: Date) => {
+  // No device, nothing to notify: don't spend an AI call.
+  if (!(await StudyPushSubscription.exists({ member }))) return;
+  const id = `${member}:${date}`;
+  if (!(await claimAttempt(id, member, date, now))) return;
+
+  const history = await StudyEntry.find({ member, date: { $lt: date } })
+    .select('date dsa')
+    .lean();
+  const fires = new Set(history.filter((e) => e.dsa === 'fire').map((e) => e.date));
+  const yesterday = history.find((e) => e.date === addDays(date, -1))?.dsa ?? 'not logged';
+  const earlier = await StudyDayTexts.find({
+    member,
+    date: { $gte: addDays(date, -7), $lt: date },
+  }).lean();
+  const recent = earlier.flatMap((d) =>
+    [...(d.texts?.reminders ?? []), ...(d.texts?.nudges ?? [])].filter(
+      (t): t is NotificationText => t !== null,
+    ),
+  );
+
+  // Only the first name, yesterday's mark, the streak and recent texts leave the server.
+  const reply = await askAi(
+    [
+      `Reader's first name: ${name}`,
+      MOOD[yesterday],
+      `Current fire streak: ${streaks(fires, date, false).current} days`,
+      'Do not repeat any of these recent texts:',
+      ...recent.map((t) => `- ${t.title} | ${t.body}`),
+    ].join('\n'),
+  );
+  const texts = parseTexts(reply, recent);
+  if (texts) await StudyDayTexts.updateOne({ _id: id }, { $set: { texts } });
+};
+
+/** Writes today's texts for whoever doesn't have them yet. */
+export const writeDayTexts = async (now = new Date()): Promise<void> => {
+  await ensureTextIndexes();
+  const date = todayInIndia(now);
+  for (const { username, name } of MEMBERS) {
+    try {
+      await writeFor(username, name, date, now);
+    } catch (err) {
+      logger.warn({ err: (err as Error).message.slice(0, 200) }, 'StudySync AI texts failed');
+    }
+  }
+};
+
+/** The stored texts, or null. A lookup problem must not stop a notification. */
+export const dayTexts = async (member: Username, date: string): Promise<IDayTexts['texts']> => {
+  try {
+    return (await StudyDayTexts.findById(`${member}:${date}`).lean())?.texts ?? null;
+  } catch {
+    return null;
+  }
+};
