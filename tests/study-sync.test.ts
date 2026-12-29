@@ -67,7 +67,7 @@ const patch = async (username: string, date: string, body: object) =>
     .send(body);
 
 const entry = (
-  member: 'aditya' | 'priyanka' | 'ansh',
+  member: 'aditya' | 'priyanka' | 'anushka',
   date: string,
   dsa: 'fire' | 'clown' | null,
   hours: number | null = null,
@@ -117,7 +117,7 @@ describe('login and access', () => {
   it('rejects a wrong password', async () => {
     const res = await request(app)
       .post(`${API}/auth/login`)
-      .send({ username: 'ansh', password: 'nope' });
+      .send({ username: 'anushka', password: 'nope' });
     expect(res.status).toBe(401);
   });
 
@@ -204,15 +204,15 @@ describe('login and access', () => {
 describe('entries', () => {
   it('changes only the caller’s own entry', async () => {
     await patch('aditya', '2026-01-05', { dsa: 'fire' });
-    await patch('ansh', '2026-01-05', { dsa: 'clown' });
+    await patch('anushka', '2026-01-05', { dsa: 'clown' });
     expect(entries.map((e) => [e.member, e.dsa])).toEqual([
       ['aditya', 'fire'],
-      ['ansh', 'clown'],
+      ['anushka', 'clown'],
     ]);
   });
 
   it('refuses a body that names a member', async () => {
-    const res = await patch('ansh', '2026-01-05', { member: 'aditya', dsa: 'clown' });
+    const res = await patch('anushka', '2026-01-05', { member: 'aditya', dsa: 'clown' });
     expect(res.status).toBe(400);
     expect(entries).toHaveLength(0);
   });
@@ -251,7 +251,7 @@ describe('entries', () => {
   });
 
   it('month view lists every day with all three members', async () => {
-    entries = [entry('ansh', '2028-02-29', 'fire')];
+    entries = [entry('anushka', '2028-02-29', 'fire')];
     const res = await request(app)
       .get(`${API}/month?month=2028-02`)
       .set(...bearer(await login('aditya')));
@@ -259,7 +259,7 @@ describe('entries', () => {
     expect(res.body.data.days[28].entries).toMatchObject({
       aditya: null,
       priyanka: null,
-      ansh: { dsa: 'fire' },
+      anushka: { dsa: 'fire' },
     });
   });
 });
@@ -290,7 +290,7 @@ describe('summary', () => {
     entry('aditya', '2026-02-02', 'fire', 1.5),
     entry('priyanka', '2026-02-01', 'fire', 4, ['sql', 'AI']),
     entry('priyanka', '2026-02-02', 'clown', null, ['AI']),
-    entry('ansh', '2026-02-01', null, 5, ['AI']),
+    entry('anushka', '2026-02-01', null, 5, ['AI']),
   ];
   const summary = buildSummary(data, '2026-02', '2026-02-02');
 
@@ -299,18 +299,18 @@ describe('summary', () => {
   });
 
   it('carries streaks across months and counts fire days only', () => {
-    const [aditya, priyanka, ansh] = summary.members;
+    const [aditya, priyanka, anushka] = summary.members;
     expect(aditya).toMatchObject({ currentStreak: 3, fireDays: 2, consistency: 100 });
     expect(priyanka).toMatchObject({ currentStreak: 0, fireDays: 1, consistency: 50 });
-    // Ansh hasn't marked today, so only yesterday counts against them.
-    expect(ansh).toMatchObject({ currentStreak: 0, daysCounted: 1, consistency: 0 });
+    // Anushka hasn't marked today, so only yesterday counts against them.
+    expect(anushka).toMatchObject({ currentStreak: 0, daysCounted: 1, consistency: 0 });
   });
 
   it('ranks by fire days, then hours', () => {
     expect(summary.leaderboard.map((m) => [m.rank, m.username])).toEqual([
       [1, 'aditya'],
       [2, 'priyanka'],
-      [3, 'ansh'],
+      [3, 'anushka'],
     ]);
   });
 
@@ -322,15 +322,15 @@ describe('summary', () => {
 
   it('builds the hours trend up to today', () => {
     expect(summary.hoursTrend).toEqual([
-      { date: '2026-02-01', aditya: 2, priyanka: 4, ansh: 5 },
-      { date: '2026-02-02', aditya: 1.5, priyanka: null, ansh: null },
+      { date: '2026-02-01', aditya: 2, priyanka: 4, anushka: 5 },
+      { date: '2026-02-02', aditya: 1.5, priyanka: null, anushka: null },
     ]);
   });
 
   it('groups topics regardless of case, once per person per day', () => {
     expect(summary.topics).toEqual([
-      { topic: 'AI', total: 3, byMember: { aditya: 0, priyanka: 2, ansh: 1 } },
-      { topic: 'SQL', total: 2, byMember: { aditya: 1, priyanka: 1, ansh: 0 } },
+      { topic: 'AI', total: 3, byMember: { aditya: 0, priyanka: 2, anushka: 1 } },
+      { topic: 'SQL', total: 2, byMember: { aditya: 1, priyanka: 1, anushka: 0 } },
     ]);
   });
 });

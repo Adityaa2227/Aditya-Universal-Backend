@@ -4,7 +4,7 @@
 export const MEMBERS = [
   { username: 'aditya', name: 'Aditya' },
   { username: 'priyanka', name: 'Priyanka' },
-  { username: 'ansh', name: 'Ansh' },
+  { username: 'anushka', name: 'Anushka' },
 ] as const;
 
 export type Username = (typeof MEMBERS)[number]['username'];

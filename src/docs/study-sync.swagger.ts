@@ -53,7 +53,7 @@ export const studySyncPaths = {
               type: 'object',
               required: ['username', 'password'],
               properties: {
-                username: { type: 'string', enum: ['aditya', 'priyanka', 'ansh'] },
+                username: { type: 'string', enum: ['aditya', 'priyanka', 'anushka'] },
                 password: { type: 'string', format: 'password' },
               },
             },
@@ -87,7 +87,7 @@ export const studySyncPaths = {
       parameters: [
         query('from', 'YYYY-MM-DD'),
         query('to', 'YYYY-MM-DD'),
-        query('member', 'aditya, priyanka or ansh'),
+        query('member', 'aditya, priyanka or anushka'),
       ],
       responses: {
         200: ok('Entries', { from: '2026-12-01', to: '2026-12-31', entries: [entry] }),
@@ -141,7 +141,7 @@ export const studySyncPaths = {
           month: '2026-12',
           today: '2026-12-29',
           members: [{ username: 'aditya', name: 'Aditya' }],
-          days: [{ date: '2026-12-29', entries: { aditya: entry, priyanka: null, ansh: null } }],
+          days: [{ date: '2026-12-29', entries: { aditya: entry, priyanka: null, anushka: null } }],
         }),
         400: error('Invalid month'),
       },
@@ -186,8 +186,8 @@ export const studySyncPaths = {
               totalHours: 2.5,
             },
           ],
-          hoursTrend: [{ date: '2026-12-29', aditya: 2.5, priyanka: null, ansh: null }],
-          topics: [{ topic: 'SQL', total: 1, byMember: { aditya: 1, priyanka: 0, ansh: 0 } }],
+          hoursTrend: [{ date: '2026-12-29', aditya: 2.5, priyanka: null, anushka: null }],
+          topics: [{ topic: 'SQL', total: 1, byMember: { aditya: 1, priyanka: 0, anushka: 0 } }],
         }),
         400: error('Invalid month'),
       },
