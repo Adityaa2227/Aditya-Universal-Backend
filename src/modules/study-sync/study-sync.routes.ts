@@ -16,6 +16,7 @@ import {
   loginSchema,
   monthQuerySchema,
   notifySchema,
+  refineNoteSchema,
   registerSchema,
   subscriptionSchema,
   taskParamSchema,
@@ -87,6 +88,7 @@ router.patch(
   withIndexes,
   C.saveEntry,
 );
+router.post('/entries/refine', validateRequest({ body: refineNoteSchema }), C.refineNote);
 router.get('/push/public-key', C.publicKey);
 router.post('/push/subscribe', validateRequest({ body: subscriptionSchema }), C.subscribe);
 router.delete('/push/subscribe', validateRequest({ body: unsubscribeSchema }), C.unsubscribe);

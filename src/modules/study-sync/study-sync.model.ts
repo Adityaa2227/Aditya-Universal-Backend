@@ -17,6 +17,7 @@ export interface IStudyEntry {
   dsa: DsaMark | null;
   topics: string[]; // extra study, never affects the DSA mark
   hours: number | null;
+  note: string | null; // free text, "what did I do today" — never affects the DSA mark either
   firstMarkedAt?: Date; // server time of the first mark; decides if the day was on time
   createdAt?: Date;
 }
@@ -38,6 +39,7 @@ const entrySchema = new Schema<IStudyEntry>(
     dsa: { type: String, enum: [...DSA_MARKS, null], default: null },
     topics: { type: [String], default: [] },
     hours: { type: Number, min: 0, max: 24, default: null },
+    note: { type: String, maxlength: 1000, default: null },
     // No default: $min must be able to set it, and a stored null would sort before any date.
     firstMarkedAt: { type: Date },
   },

@@ -334,6 +334,35 @@ describe('entries', () => {
     expect(clearedPast.body.data).toMatchObject({ dsa: null, topics: [], hours: null });
   });
 
+  it('saves a free-text note alongside the mark, keeping line breaks, for today and a past day', async () => {
+    const note = 'Arrays revise kiya\nLinked list half done';
+    const res = await patch('aditya', todayInIndia(), { dsa: 'fire', note });
+    expect(res.status).toBe(200);
+    expect(res.body.data.note).toBe(note);
+
+    const past = await patch('aditya', '2026-01-05', { note: '  trimmed at the ends  ' });
+    expect(past.status).toBe(200);
+    expect(past.body.data.note).toBe('trimmed at the ends');
+  });
+
+  it('a note on its own never sets the DSA mark, so it can’t count as logging the day', async () => {
+    const res = await patch('aditya', todayInIndia(), { note: 'Just notes, no mark yet' });
+    expect(res.status).toBe(200);
+    expect(res.body.data.dsa).toBeNull();
+  });
+
+  it('null clears a saved note, independently of the DSA mark', async () => {
+    await patch('aditya', '2026-01-05', { dsa: 'fire', note: 'some notes' });
+    const cleared = await patch('aditya', '2026-01-05', { note: null });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.data).toMatchObject({ dsa: 'fire', note: null });
+  });
+
+  it('rejects a note over 1000 characters', async () => {
+    const res = await patch('aditya', '2026-01-05', { note: 'x'.repeat(1001) });
+    expect(res.status).toBe(400);
+  });
+
   it('limits and orders the date range', async () => {
     const token = await login('aditya');
     for (const q of ['from=2026-02-01&to=2026-01-01', 'from=2020-01-01&to=2026-01-01']) {
