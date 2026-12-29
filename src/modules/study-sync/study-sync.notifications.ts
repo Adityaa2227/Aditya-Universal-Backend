@@ -8,6 +8,7 @@ import { dayTexts, writeDayTexts, yesterdayOf } from './study-sync.ai';
 import {
   FRIEND_LOGGED_TEXTS,
   LAST_ONE_TEXT,
+  LOG_HOURS,
   NotificationText,
   NUDGE_TEXTS,
   REMINDER_HOURS,
@@ -41,8 +42,8 @@ export const dueReminderHour = (now: Date): ReminderHour | null => {
 };
 
 /**
- * Today's AI text for this time. Otherwise a written one (a roast after a clown day),
- * rotating by day and member and never repeating the title this member got last.
+ * Today's AI text for this time. Otherwise a written one (in the daytime, a roast after a
+ * clown day), rotating by day and member and never repeating the title this member got last.
  */
 const pickText = async (
   id: string,
@@ -53,7 +54,8 @@ const pickText = async (
   const written = (await dayTexts(username, date))?.reminders[REMINDER_HOURS.indexOf(hour)];
   if (written) return written;
   const day = Date.parse(`${date}T00:00:00Z`) / 86_400_000;
-  if ((await yesterdayOf(username, date)) === 'clown') {
+  const askingForLog = (LOG_HOURS as readonly number[]).includes(hour);
+  if (!askingForLog && (await yesterdayOf(username, date)) === 'clown') {
     return ROAST_TEXTS[(day + REMINDER_HOURS.indexOf(hour)) % ROAST_TEXTS.length];
   }
   const last = await StudySentNotice.findOne({

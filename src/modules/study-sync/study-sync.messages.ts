@@ -1,13 +1,17 @@
 // Notification texts, Hinglish. Friendly, never insulting, no gendered wording, and
 // every one asks for the log.
 
+import { PENALTY_PER_MISSED } from './study-sync.stats';
+
 export interface NotificationText {
   title: string;
   body: string;
 }
 
-/** Reminder hours, Asia/Kolkata, in study-day order: 12 AM and 2 AM belong to the day before. */
-export const REMINDER_HOURS = [11, 13, 16, 18, 20, 22, 0, 2] as const;
+/** Reminder hours, Asia/Kolkata, in study-day order: 12, 1 and 2 AM belong to the day before. */
+export const STUDY_HOURS = [11, 13, 16, 18, 20] as const; // "go study"
+export const LOG_HOURS = [22, 23, 0, 1, 2] as const; // "log your day"
+export const REMINDER_HOURS = [...STUDY_HOURS, ...LOG_HOURS] as const;
 export type ReminderHour = (typeof REMINDER_HOURS)[number];
 
 /** One pool per reminder time, so a day never repeats a text. */
@@ -82,40 +86,52 @@ export const REMINDER_TEXTS: Record<ReminderHour, NotificationText[]> = {
     { title: 'Offer letter loading... 📩', body: 'Bas aaj ka question baaki hai. Karke log karo.' },
   ],
   22: [
-    { title: 'Aaj 🔥 ya 🤡?', body: 'Faisla abhi tumhare haath mein hai. Padho aur log karo.' },
+    { title: 'Aaj 🔥 ya 🤡?', body: 'Faisla abhi tumhare haath mein hai. Aaj ka din log karo.' },
     {
-      title: 'Night shift shuru 🦉',
-      body: 'Ek medium problem, full focus. Khatam karke log karo.',
+      title: '10 baj gaye, hisaab do 🧾',
+      body: 'Padha ya nahi? 🔥 ya 🤡, jo bhi ho, log kar do.',
     },
     {
-      title: 'DP se darr lagta hai? 😏',
-      body: 'Ek chhota sa DP question try karo. Phir log karna.',
+      title: 'Daily report pending 📋',
+      body: 'Ek tap ka kaam hai: aaj ka 🔥 ya 🤡 log karo.',
     },
-    { title: 'Phone rakho, stack uthao 📚', body: 'Scroll band, solve chalu. Aur haan, log bhi.' },
+    {
+      title: `₹${PENALTY_PER_MISSED} bachane ka time 💸`,
+      body: 'Aaj ka din 5 AM se pehle log karo, warna jar bharega.',
+    },
+  ],
+  23: [
+    { title: 'Order rating baaki hai ⭐', body: 'Aaj ka din kaisa gaya? 🔥 ya 🤡 log karo.' },
+    { title: 'Din khatam hone wala hai 🌆', body: 'Sone se pehle aaj ka 🔥 ya 🤡 log kar do.' },
+    { title: 'Log button akela hai 🥺', body: 'Usko bhi thoda pyaar do. Aaj ka din log karo.' },
+    { title: 'Scroll ke beech 10 second 📱', body: 'App kholo, 🔥 ya 🤡 dabao, log ho gaya.' },
   ],
   0: [
-    { title: 'Raat abhi baaki hai 🌙', body: 'Ek problem solve karo, log karo, phir so jao.' },
+    { title: '12 baje ka attendance 🕛', body: 'Raat ke ullu, aaj ka din log karna baaki hai.' },
+    { title: 'Midnight craving? 🍜', body: 'Maggi banne tak aaj ka 🔥 ya 🤡 log kar do.' },
     {
-      title: '12 baje, dimaag tez 🧠',
-      body: 'Night owls ka prime time hai. Solve karo aur log karo.',
+      title: 'Date badli, din nahi 🌙',
+      body: '5 AM tak kal wali date hi chalegi. Abhi log karo.',
     },
-    { title: 'Midnight craving? 🍜', body: 'Maggi ke saath ek question. Phir log kar dena.' },
     {
-      title: 'Ullu mode: ON 🦉',
-      body: 'Jaag hi rahe ho toh ek question ho jaye. Log karna mat bhoolna.',
+      title: `₹${PENALTY_PER_MISSED} ki Maggi ya penalty? 🍜`,
+      body: 'Log karo aur paise bachao. Deadline 5 AM.',
     },
   ],
+  1: [
+    { title: '1 baje ka check-in 🦉', body: 'Jaag rahe ho toh aaj ka din log kar do.' },
+    { title: 'Yaad hai na? 👀', body: 'Aaj ka 🔥 ya 🤡 abhi tak khali hai. Log karo.' },
+    { title: 'Streak so nahi paa rahi 😵', body: 'Usko sula do: aaj ka din log karo.' },
+    { title: 'Ek tap, phir neend 😴', body: '🔥 ya 🤡 log karo, phir chain se so jao.' },
+  ],
   2: [
+    { title: 'Sone se pehle last order 🛵', body: '1x aaj ka log, jaldi deliver karo. 🔥 ya 🤡?' },
+    { title: '5 baje din khatam ⏰', body: 'Sone ke baad bhool jaoge. Abhi aaj ka din log karo.' },
+    { title: 'Last call! 📣', body: 'Aaj raat ka aakhri reminder. 🔥 ya 🤡 log karo.' },
     {
-      title: 'Sone se pehle last order 🛵',
-      body: '1x DSA problem, extra focus. Deliver karke log karo.',
+      title: `₹${PENALTY_PER_MISSED} darwaze pe hai 🚨`,
+      body: '5 AM se pehle log nahi kiya toh jar mein jayega.',
     },
-    {
-      title: '5 baje din khatam ⏰',
-      body: 'Aaj ka 🔥 abhi bhi mil sakta hai. Padho aur log karo.',
-    },
-    { title: 'Sapne mein FAANG? 😴', body: 'Pehle jaagte hue ek question. Phir log karke so jao.' },
-    { title: 'Last call! 📣', body: 'Streak bachani hai toh ek problem abhi. Phir log karo.' },
   ],
 };
 

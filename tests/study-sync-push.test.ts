@@ -21,7 +21,12 @@ import {
   sendWeeklyResult,
   weeklyResult,
 } from '../src/modules/study-sync/study-sync.notifications';
-import { FRIEND_LOGGED_TEXTS, REMINDER_TEXTS } from '../src/modules/study-sync/study-sync.messages';
+import {
+  FRIEND_LOGGED_TEXTS,
+  LOG_HOURS,
+  REMINDER_TEXTS,
+} from '../src/modules/study-sync/study-sync.messages';
+import { PENALTY_PER_MISSED } from '../src/modules/study-sync/study-sync.stats';
 import { sendToMembers } from '../src/modules/study-sync/study-sync.push';
 
 const API = '/api/v1/study-sync';
@@ -227,9 +232,14 @@ describe('reminders', () => {
     ['17:59', 10, 16],
     ['18:00', 10, 18],
     ['20:00', 10, 20],
-    ['23:59', 10, 22],
+    ['21:59', 10, 20],
+    ['22:00', 10, 22],
+    ['23:00', 10, 23],
+    ['23:59', 10, 23],
     ['00:00', 11, 0],
-    ['01:59', 11, 0],
+    ['00:59', 11, 0],
+    ['01:00', 11, 1],
+    ['01:59', 11, 1],
     ['02:00', 11, 2],
     ['02:59', 11, 2],
     ['03:00', 11, null],
@@ -268,9 +278,29 @@ describe('reminders', () => {
     expect(payloads()[0].title).not.toBe(first);
   });
 
-  it('has about 30 different texts, each asking for the log', () => {
+  it('asks to log at night, with a different text each time', async () => {
+    for (const [time, day] of [
+      ['22:00', 10],
+      ['23:00', 10],
+      ['00:00', 11],
+      ['01:00', 11],
+      ['02:00', 11],
+    ] as const) {
+      await sendDueReminders(at(time, day));
+    }
+    expect(send).toHaveBeenCalledTimes(15); // five times, three members
+    const mine = payloads().filter((_, i) => i % 3 === 0);
+    expect(new Set(mine.map((p) => p.title)).size).toBe(5);
+    for (const hour of LOG_HOURS) {
+      for (const text of REMINDER_TEXTS[hour]) expect(text.body.toLowerCase()).toContain('log');
+    }
+    const night = JSON.stringify(LOG_HOURS.map((h) => REMINDER_TEXTS[h]));
+    expect(night).toContain(`₹${PENALTY_PER_MISSED}`);
+  });
+
+  it('has about 40 different texts, each asking for the log', () => {
     const all = Object.values(REMINDER_TEXTS).flat();
-    expect(all.length).toBeGreaterThanOrEqual(30);
+    expect(all.length).toBeGreaterThanOrEqual(40);
     expect(new Set(all.map((t) => t.title)).size).toBe(all.length);
     for (const text of all) expect(text.body.toLowerCase()).toContain('log');
   });

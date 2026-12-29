@@ -34,7 +34,7 @@ let send: ReturnType<typeof vi.fn>;
 
 const reply = (title = 'AI title', body = 'AI body, log karo') =>
   JSON.stringify({
-    reminders: Array.from({ length: 8 }, (_, i) => ({
+    reminders: Array.from({ length: 10 }, (_, i) => ({
       title: `${title} ${i}`,
       body: `${body} ${i}`,
     })),
@@ -114,6 +114,16 @@ describe('writing the day’s texts', () => {
     expect(prompt()).not.toContain('Priyanka');
   });
 
+  it('tells the AI the ten times and which are about logging', async () => {
+    await writeDayTexts(NOON);
+    const { systemPrompt, maxTokens } = ai.mock.calls[0][0];
+    expect(systemPrompt).toContain('exactly 10 items');
+    expect(systemPrompt).toContain('11am, 1pm, 4pm, 6pm, 8pm, 10pm, 11pm, midnight, 1am, 2am');
+    expect(systemPrompt).toContain('The last 5 (10pm, 11pm, midnight, 1am, 2am)');
+    expect(systemPrompt).toContain('₹20');
+    expect(maxTokens).toBe(3500);
+  });
+
   it.each([
     ['fire', 'keep the streak'],
     [undefined, 'not logged'],
@@ -160,6 +170,8 @@ describe('checking the AI reply', () => {
       null,
       null,
       'ok',
+      null,
+      null,
       null,
       null,
       null,

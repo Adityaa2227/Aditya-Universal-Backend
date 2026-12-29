@@ -6,7 +6,7 @@ import { logger } from '../../core/utils/logger';
 import { executeFormFillerFallbackText } from '../form-filler/form-filler.ai';
 import { addDays, todayInIndia } from './study-sync.dates';
 import { MEMBERS, Username } from './study-sync.members';
-import { NotificationText, REMINDER_HOURS } from './study-sync.messages';
+import { LOG_HOURS, NotificationText, REMINDER_HOURS, STUDY_HOURS } from './study-sync.messages';
 import {
   ensureTextIndexes,
   IDayTexts,
@@ -14,24 +14,30 @@ import {
   StudyEntry,
   StudyPushSubscription,
 } from './study-sync.model';
-import { streaks } from './study-sync.stats';
+import { PENALTY_PER_MISSED, streaks } from './study-sync.stats';
 
 const NUDGE_COUNT = 4;
 const MAX_ATTEMPTS = 2; // one try and one retry
 const RETRY_AFTER_MS = 15 * 60 * 1000;
 const AI_TIMEOUT_MS = 45 * 1000;
 
+/** 0 -> "midnight", 13 -> "1pm" */
+const clock = (hour: number): string =>
+  hour === 0 ? 'midnight' : `${hour % 12 || 12}${hour < 12 ? 'am' : 'pm'}`;
+
 const SYSTEM_PROMPT = `You write phone notifications for a small DSA study tracker, in the playful, pushy style of Zomato or Swiggy.
 Rules:
 - Hinglish written in English letters. Short and funny.
 - Never assume the reader's or a friend's gender (avoid forms like "karega/karegi", "gaya/gayi" about a person).
-- You may roast ONLY skipped study. Never mention looks, family, intelligence, gender, religion, caste, money or health. No swearing, no insults.
+- You may roast ONLY skipped study. Never mention looks, family, intelligence, gender, religion, caste, money or health (the one exception about money is below). No swearing, no insults.
 - No links.
 - Title at most 50 characters, body at most 120.
 - Every body ends with a push to study or to log it.
 Reply with ONE JSON object and nothing else:
 {"reminders":[{"title":"...","body":"..."}],"nudges":[{"title":"...","body":"..."}]}
-"reminders" has exactly ${REMINDER_HOURS.length} items, one for each of these times in order (India): 11am, 1pm, 4pm, 6pm, 8pm, 10pm, midnight, 2am.
+"reminders" has exactly ${REMINDER_HOURS.length} items, one for each of these times in order (India): ${REMINDER_HOURS.map(clock).join(', ')}.
+The first ${STUDY_HOURS.length} (${STUDY_HOURS.map(clock).join(', ')}) push the reader to study.
+The last ${LOG_HOURS.length} (${LOG_HOURS.map(clock).join(', ')}) ask the reader to log today as 🔥 (studied) or 🤡 (skipped) before the day ends at 5 AM. One or two of these may mention the ₹${PENALTY_PER_MISSED} penalty for a day that is not logged.
 "nudges" has exactly ${NUDGE_COUNT} items, used when a friend has logged today and the reader has not. Each body contains {name} where the friend's name goes, and says nothing about yesterday or about how the friend's day went.`;
 
 export type Yesterday = 'fire' | 'clown' | 'not logged';
@@ -132,7 +138,7 @@ const askAi = async (userPrompt: string): Promise<string> => {
       systemPrompt: SYSTEM_PROMPT,
       userPrompt,
       temperature: 0.9,
-      maxTokens: 2500,
+      maxTokens: 3500,
     });
     return (await Promise.race([request, timeout])).text;
   } finally {
