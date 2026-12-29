@@ -27,55 +27,6 @@ export class StudySyncController {
     }
   }
 
-  public static async resetPassword(
-    req: Request,
-    res: Response,
-    next: NextFunction,
-  ): Promise<void> {
-    try {
-      const { username, recoveryCode, newPassword } = req.body as {
-        username: string;
-        recoveryCode: string;
-        newPassword: string;
-      };
-      const result = await StudySyncService.resetPassword(username, recoveryCode, newPassword);
-      sendSuccess(res, result, 'Password reset');
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  public static async changePassword(
-    req: Request,
-    res: Response,
-    next: NextFunction,
-  ): Promise<void> {
-    try {
-      const { currentPassword, newPassword } = req.body as {
-        currentPassword: string;
-        newPassword: string;
-      };
-      const result = await StudySyncService.changePassword(
-        currentMember(res),
-        currentPassword,
-        newPassword,
-      );
-      sendSuccess(res, result, 'Password changed');
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  public static async recoveryCode(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const { password } = req.body as { password: string };
-      const result = await StudySyncService.replaceRecoveryCode(currentMember(res), password);
-      sendSuccess(res, result, 'New recovery code');
-    } catch (error) {
-      next(error);
-    }
-  }
-
   public static me(_req: Request, res: Response): void {
     const username = currentMember(res);
     sendSuccess(

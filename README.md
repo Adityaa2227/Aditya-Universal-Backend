@@ -68,14 +68,11 @@ Backend for **adityaagarwalportfolio.vercel.app**: projects, resume, reviews, co
 Tests: `npm test` (vitest + supertest; never touches a real database).
 
 ### 📚 4. StudySync (`/api/v1/study-sync`)
-DSA study tracker for Aditya, Priyanka and Anushka. One entry per person per study day (Asia/Kolkata, ending at 5 AM, so 2 AM counts as the previous date): a DSA mark (`fire` / `clown`), extra topics and optional hours. Uses the main database (`MONGODB_URI`). Signs logins with `PORTFOLIO_JWT_SECRET`, or `STUDYSYNC_JWT_SECRET` if you set one; with neither, the module answers `503` and the rest keeps running. Web push: a member's first DSA mark of the day pushes the others to log too, and anyone who hasn't marked is reminded at 11 AM, 1, 4, 6, 8, 10 PM, 12 and 2 AM IST. Mondays at 12 PM everyone gets last week's winner and clown. Reminder and "hurry up" texts are written daily by the AI providers the form filler already uses (a roast after your own clown day), with written texts as the fallback. The VAPID keys are created on first use and kept in the database. Only the three members can sign up (`/auth/register`), once each. There is no email: signing up returns a recovery code, shown once, which resets a forgotten password. Without it, run `npm run studysync:create-users`. 🔒 = needs `Authorization: Bearer <token>` from `/auth/login`.
+DSA study tracker for Aditya, Priyanka and Anushka. One entry per person per study day (Asia/Kolkata, ending at 5 AM, so 2 AM counts as the previous date): a DSA mark (`fire` / `clown`), extra topics and optional hours. Uses the main database (`MONGODB_URI`). Signs logins with `PORTFOLIO_JWT_SECRET`, or `STUDYSYNC_JWT_SECRET` if you set one; with neither, the module answers `503` and the rest keeps running. Web push: a member's first DSA mark of the day pushes the others to log too, and anyone who hasn't marked is reminded at 11 AM, 1, 4, 6, 8, 10 PM, 12 and 2 AM IST. Mondays at 12 PM everyone gets last week's winner and clown. Reminder and "hurry up" texts are written daily by the AI providers the form filler already uses (a roast after your own clown day), with written texts as the fallback. The VAPID keys are created on first use and kept in the database. Only the three members can sign up (`/auth/register`), once each. To reset a password, run `npm run studysync:create-users`. 🔒 = needs `Authorization: Bearer <token>` from `/auth/login`.
 
 | Method | Endpoint | Description |
 |---|---|---|
 | `POST` | `/api/v1/study-sync/auth/register` | Create your account (three members only, once) |
-| `POST` | `/api/v1/study-sync/auth/reset` | New password using your recovery code |
-| `POST` | `/api/v1/study-sync/auth/password` 🔒 | Change password (ends older logins) |
-| `POST` | `/api/v1/study-sync/auth/recovery-code` 🔒 | New recovery code |
 | `POST` | `/api/v1/study-sync/auth/login` | Member login (10 failed attempts / 15 min per IP) |
 | `GET` | `/api/v1/study-sync/auth/me` 🔒 | Current member |
 | `GET` | `/api/v1/study-sync/members` 🔒 | The three members |

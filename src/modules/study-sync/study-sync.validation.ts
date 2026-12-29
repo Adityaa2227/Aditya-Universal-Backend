@@ -12,26 +12,6 @@ export const loginSchema = z.object({
   password: z.string().min(1, 'Enter your password').max(72),
 });
 
-/** The rules for a password being chosen. */
-const newPassword = z
-  .string()
-  .min(8, 'Use at least 8 characters')
-  // bcrypt only reads the first 72 bytes
-  .refine((v) => Buffer.byteLength(v) <= 72, 'Password is too long');
-
-const currentPassword = z.string().min(1, 'Enter your password').max(72);
-
-// Any name and any shape of code are let through, so a wrong one of either gets one answer.
-export const resetSchema = z.object({
-  username: z.string().trim().toLowerCase().min(1, 'Enter your username').max(100),
-  recoveryCode: z.string().trim().min(1, 'Enter your recovery code').max(100),
-  newPassword,
-});
-
-export const passwordChangeSchema = z.object({ currentPassword, newPassword });
-
-export const recoveryCodeSchema = z.object({ password: currentPassword });
-
 /** Only the three members can create an account, each with a password they choose. */
 export const registerSchema = z.object({
   username: z
@@ -43,7 +23,11 @@ export const registerSchema = z.object({
         errorMap: () => ({ message: `Username must be one of: ${USERNAMES.join(', ')}` }),
       }),
     ),
-  password: newPassword,
+  password: z
+    .string()
+    .min(8, 'Use at least 8 characters')
+    // bcrypt only reads the first 72 bytes
+    .refine((v) => Buffer.byteLength(v) <= 72, 'Password is too long'),
 });
 
 // Only the browsers' own push services, so the server can't be made to call other addresses.

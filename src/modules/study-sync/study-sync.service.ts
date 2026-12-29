@@ -6,7 +6,6 @@ import { datesBetween, monthRange, todayInIndia } from './study-sync.dates';
 import { MEMBERS, Username } from './study-sync.members';
 import { IStudyEntry, StudyEntry, StudyMember } from './study-sync.model';
 import { notifyLogged } from './study-sync.notifications';
-import { hashRecoveryCode, newRecoveryCode } from './study-sync.recovery';
 import { buildSummary } from './study-sync.stats';
 import { EntriesQuery, EntryInput } from './study-sync.validation';
 
@@ -33,11 +32,9 @@ export class StudySyncService {
   public static async register(username: Username, password: string) {
     const passwordHash = await bcrypt.hash(password, 10);
     const passwordChangedAt = new Date();
-    const recoveryCode = newRecoveryCode();
-    const recoveryHash = hashRecoveryCode(recoveryCode);
     const result = await StudyMember.updateOne(
       { username },
-      { $setOnInsert: { passwordHash, passwordChangedAt, recoveryHash } },
+      { $setOnInsert: { passwordHash, passwordChangedAt } },
       { upsert: true, runValidators: true },
     );
     if (!result.upsertedCount) {
@@ -47,76 +44,15 @@ export class StudySyncService {
       username,
       name: nameOf(username),
       token: signMemberToken(username, passwordChangedAt),
-      recoveryCode,
     };
   }
 
-  /** Sets a new password with the recovery code, and swaps that code for a new one. */
-  public static async resetPassword(username: string, code: string, password: string) {
-    const wrong = AppError.unauthorized('Wrong username or recovery code.');
-    const oldHash = hashRecoveryCode(code);
-    const passwordHash = await bcrypt.hash(password, 10);
-    const passwordChangedAt = new Date();
-    const recoveryCode = newRecoveryCode();
-
-    // Matching on the old hash makes the code work once, even for two requests at once.
-    const result = await StudyMember.updateOne(
-      { username, recoveryHash: oldHash },
-      {
-        $set: { passwordHash, passwordChangedAt, recoveryHash: hashRecoveryCode(recoveryCode) },
-      },
-    );
-    if (!result.modifiedCount) throw wrong;
-    const member = username as Username; // only a member's account can have matched
-    return {
-      username: member,
-      name: nameOf(member),
-      token: signMemberToken(member, passwordChangedAt),
-      recoveryCode,
-    };
-  }
-
-  private static async checkPassword(username: Username, password: string): Promise<void> {
-    const member = await StudyMember.findOne({ username }).lean();
-    // Not 401: the login token is fine, so the app shouldn't log the member out.
-    if (!member || !(await bcrypt.compare(password, member.passwordHash))) {
-      throw AppError.badRequest('Current password is wrong.');
-    }
-  }
-
-  /** Ends every older login and returns a token for this one. */
-  public static async changePassword(username: Username, current: string, next: string) {
-    await StudySyncService.checkPassword(username, current);
-    const passwordHash = await bcrypt.hash(next, 10);
-    const passwordChangedAt = new Date();
-    await StudyMember.updateOne({ username }, { $set: { passwordHash, passwordChangedAt } });
-    return {
-      username,
-      name: nameOf(username),
-      token: signMemberToken(username, passwordChangedAt),
-    };
-  }
-
-  /** A new code for a logged-in member; any older one stops working. */
-  public static async replaceRecoveryCode(username: Username, password: string) {
-    await StudySyncService.checkPassword(username, password);
-    const recoveryCode = newRecoveryCode();
-    await StudyMember.updateOne(
-      { username },
-      { $set: { recoveryHash: hashRecoveryCode(recoveryCode) } },
-    );
-    return { recoveryCode };
-  }
-
-  /**
-   * For the script: creates the account, or sets a new password (which logs out older
-   * sessions). The old recovery code goes too, in case someone else had claimed the name.
-   */
+  /** Creates the account, or sets a new password (which logs out older sessions). */
   public static async setPassword(username: Username, password: string): Promise<void> {
     const passwordHash = await bcrypt.hash(password, 10);
     await StudyMember.updateOne(
       { username },
-      { $set: { passwordHash, passwordChangedAt: new Date() }, $unset: { recoveryHash: 1 } },
+      { $set: { passwordHash, passwordChangedAt: new Date() } },
       { upsert: true, runValidators: true },
     );
   }
