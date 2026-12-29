@@ -69,6 +69,34 @@ export const studySyncPaths = {
       },
     },
   },
+  [`${BASE}/auth/register`]: {
+    post: {
+      tags: ['StudySync'],
+      summary: 'Create your account (members only, once)',
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              required: ['username', 'password'],
+              properties: {
+                username: { type: 'string', enum: ['aditya', 'priyanka', 'anushka'] },
+                password: { type: 'string', format: 'password', minLength: 8 },
+              },
+            },
+          },
+        },
+      },
+      responses: {
+        201: ok('Account created', { username: 'aditya', name: 'Aditya', token: '<jwt>' }),
+        400: error('Not a member, or password too short or long'),
+        409: error('The account already exists'),
+        429: error('Too many failed attempts'),
+        503: error('No JWT secret is configured'),
+      },
+    },
+  },
   [`${BASE}/auth/me`]: {
     get: secured({
       summary: 'Current member',

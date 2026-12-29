@@ -68,10 +68,11 @@ Backend for **adityaagarwalportfolio.vercel.app**: projects, resume, reviews, co
 Tests: `npm test` (vitest + supertest; never touches a real database).
 
 ### 📚 4. StudySync (`/api/v1/study-sync`)
-DSA study tracker for Aditya, Priyanka and Anushka. One entry per person per date (Asia/Kolkata): a DSA mark (`fire` / `clown`), extra topics and optional hours. Uses the main database (`MONGODB_URI`). Signs logins with `PORTFOLIO_JWT_SECRET`, or `STUDYSYNC_JWT_SECRET` if you set one; with neither, the module answers `503` and the rest keeps running. There is no sign-up: create the accounts with `npm run studysync:create-users`. 🔒 = needs `Authorization: Bearer <token>` from `/auth/login`.
+DSA study tracker for Aditya, Priyanka and Anushka. One entry per person per date (Asia/Kolkata): a DSA mark (`fire` / `clown`), extra topics and optional hours. Uses the main database (`MONGODB_URI`). Signs logins with `PORTFOLIO_JWT_SECRET`, or `STUDYSYNC_JWT_SECRET` if you set one; with neither, the module answers `503` and the rest keeps running. Only the three members can sign up (`/auth/register`), once each. To reset a password, run `npm run studysync:create-users`. 🔒 = needs `Authorization: Bearer <token>` from `/auth/login`.
 
 | Method | Endpoint | Description |
 |---|---|---|
+| `POST` | `/api/v1/study-sync/auth/register` | Create your account (three members only, once) |
 | `POST` | `/api/v1/study-sync/auth/login` | Member login (10 failed attempts / 15 min per IP) |
 | `GET` | `/api/v1/study-sync/auth/me` 🔒 | Current member |
 | `GET` | `/api/v1/study-sync/members` 🔒 | The three members |

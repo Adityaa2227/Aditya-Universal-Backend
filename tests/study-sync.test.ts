@@ -121,11 +121,41 @@ describe('login and access', () => {
     expect(res.status).toBe(401);
   });
 
-  it('has no sign-up route', async () => {
-    const res = await request(app)
-      .post(`${API}/auth/register`)
-      .send({ username: 'x', password: 'y' });
-    expect(res.status).toBe(401);
+  const register = (username: string, password = PASSWORD) =>
+    request(app).post(`${API}/auth/register`).send({ username, password });
+
+  it('lets a member create their account and logs them in', async () => {
+    const save = vi
+      .spyOn(StudyMember, 'updateOne')
+      .mockResolvedValue({ upsertedCount: 1 } as never);
+    const res = await register(' Anushka ');
+    expect(res.status).toBe(201);
+    expect(res.body.data).toMatchObject({ username: 'anushka', name: 'Anushka' });
+    expect(res.body.data.token).toBeTruthy();
+    // Insert only, and never the plain password.
+    const [filter, update] = save.mock.calls[0] as unknown as [Row, Record<string, Row>];
+    expect(filter).toEqual({ username: 'anushka' });
+    expect(Object.keys(update)).toEqual(['$setOnInsert']);
+    expect(JSON.stringify(update)).not.toContain(PASSWORD);
+  });
+
+  it('never overwrites an existing account', async () => {
+    vi.spyOn(StudyMember, 'updateOne').mockResolvedValue({ upsertedCount: 0 } as never);
+    const res = await register('aditya');
+    expect(res.status).toBe(409);
+    expect(res.body.data).toBeUndefined();
+  });
+
+  it('refuses other names and bad passwords', async () => {
+    const save = vi.spyOn(StudyMember, 'updateOne');
+    for (const res of [
+      await register('mallory'),
+      await register('aditya', 'short'),
+      await register('aditya', 'x'.repeat(73)),
+    ]) {
+      expect(res.status).toBe(400);
+    }
+    expect(save).not.toHaveBeenCalled();
   });
 
   it.each([
