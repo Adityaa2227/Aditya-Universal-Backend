@@ -21,7 +21,7 @@ router.use((_req: Request, _res: Response, next: NextFunction) => {
   if (!isStudySyncConfigured()) {
     return next(
       new AppError(
-        'StudySync API is not configured (STUDYSYNC_JWT_SECRET).',
+        'StudySync API is not configured (PORTFOLIO_JWT_SECRET or STUDYSYNC_JWT_SECRET).',
         503,
         'SERVICE_UNAVAILABLE',
       ),

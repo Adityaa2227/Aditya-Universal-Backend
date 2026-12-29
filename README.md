@@ -68,7 +68,7 @@ Backend for **adityaagarwalportfolio.vercel.app**: projects, resume, reviews, co
 Tests: `npm test` (vitest + supertest; never touches a real database).
 
 ### 📚 4. StudySync (`/api/v1/study-sync`)
-DSA study tracker for Aditya, Priyanka and Ansh. One entry per person per date (Asia/Kolkata): a DSA mark (`fire` / `clown`), extra topics and optional hours. Uses the main database (`MONGODB_URI`). Without `STUDYSYNC_JWT_SECRET` the module answers `503` and the rest keeps running. There is no sign-up: create the accounts with `npm run studysync:create-users`. 🔒 = needs `Authorization: Bearer <token>` from `/auth/login`.
+DSA study tracker for Aditya, Priyanka and Ansh. One entry per person per date (Asia/Kolkata): a DSA mark (`fire` / `clown`), extra topics and optional hours. Uses the main database (`MONGODB_URI`). Signs logins with `PORTFOLIO_JWT_SECRET`, or `STUDYSYNC_JWT_SECRET` if you set one; with neither, the module answers `503` and the rest keeps running. There is no sign-up: create the accounts with `npm run studysync:create-users`. 🔒 = needs `Authorization: Bearer <token>` from `/auth/login`.
 
 | Method | Endpoint | Description |
 |---|---|---|
@@ -294,4 +294,3 @@ npm run dev
    - `CEREBRAS_API_KEY`: `<Your Cerebras API Key>`
    - `OPENROUTER_API_KEY`: `<Your OpenRouter API Key>`
    - `GEMINI_API_KEY`: `<Your Google Gemini API Key>`
-   - `STUDYSYNC_JWT_SECRET`: `<A long random string>` (StudySync)

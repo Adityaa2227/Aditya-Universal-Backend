@@ -9,12 +9,18 @@ const ALGORITHM = 'HS256' as const;
 // Keeps a token from another module out, even if the secrets were set to the same value.
 const AUDIENCE = 'study-sync';
 
-/** Without its secret the module stays off instead of breaking the backend. */
-export const isStudySyncConfigured = (): boolean => Boolean(env.STUDYSYNC_JWT_SECRET);
+/**
+ * Uses the portfolio's secret unless StudySync is given its own. Sharing it is safe:
+ * the audience above and the portfolio's `id` claim stop either token working on the other.
+ */
+const jwtSecret = (): string | undefined => env.STUDYSYNC_JWT_SECRET || env.PORTFOLIO_JWT_SECRET;
+
+/** Without a secret the module stays off instead of breaking the backend. */
+export const isStudySyncConfigured = (): boolean => Boolean(jwtSecret());
 
 /** `pv` = when the password was last changed, so a new password logs out old sessions. */
 export const signMemberToken = (username: Username, passwordChangedAt: Date): string =>
-  jwt.sign({ pv: passwordChangedAt.getTime() }, env.STUDYSYNC_JWT_SECRET as string, {
+  jwt.sign({ pv: passwordChangedAt.getTime() }, jwtSecret() as string, {
     algorithm: ALGORITHM,
     audience: AUDIENCE,
     subject: username,
@@ -36,7 +42,7 @@ export const requireMember = async (
 
     let payload: jwt.JwtPayload | string;
     try {
-      payload = jwt.verify(header.slice(7), env.STUDYSYNC_JWT_SECRET as string, {
+      payload = jwt.verify(header.slice(7), jwtSecret() as string, {
         algorithms: [ALGORITHM],
         audience: AUDIENCE,
       });

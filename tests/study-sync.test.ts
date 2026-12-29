@@ -158,17 +158,45 @@ describe('login and access', () => {
     }
   });
 
-  it('answers 503 for this module only when the secret is missing', async () => {
-    const secret = env.STUDYSYNC_JWT_SECRET;
+  it('falls back to the portfolio secret, without sharing logins with the portfolio', async () => {
+    const own = env.STUDYSYNC_JWT_SECRET;
+    env.STUDYSYNC_JWT_SECRET = undefined;
+    try {
+      const token = await login('aditya');
+      expect(() => jwt.verify(token, 'test-secret')).not.toThrow();
+      const mine = await request(app)
+        .get(`${API}/auth/me`)
+        .set(...bearer(token));
+      expect(mine.status).toBe(200);
+
+      const onPortfolio = await request(app)
+        .get('/api/v1/portfolio/contact')
+        .set(...bearer(token));
+      expect(onPortfolio.status).toBe(401);
+
+      const portfolioToken = jwt.sign({ id: '000000000000000000000000', pv: 0 }, 'test-secret');
+      const onStudySync = await request(app)
+        .get(`${API}/auth/me`)
+        .set(...bearer(portfolioToken));
+      expect(onStudySync.status).toBe(401);
+    } finally {
+      env.STUDYSYNC_JWT_SECRET = own;
+    }
+  });
+
+  it('answers 503 for this module only when there is no secret at all', async () => {
+    const own = env.STUDYSYNC_JWT_SECRET;
+    const portfolio = env.PORTFOLIO_JWT_SECRET;
     env.STUDYSYNC_JWT_SECRET = '';
+    env.PORTFOLIO_JWT_SECRET = '';
     try {
       const res = await request(app).post(`${API}/auth/login`).send({});
       expect(res.status).toBe(503);
       expect(res.body.error.code).toBe('SERVICE_UNAVAILABLE');
       expect((await request(app).get('/api/v1/form-filler/providers')).status).toBe(200);
-      expect((await request(app).get('/api/v1/portfolio/contact')).status).toBe(401);
     } finally {
-      env.STUDYSYNC_JWT_SECRET = secret;
+      env.STUDYSYNC_JWT_SECRET = own;
+      env.PORTFOLIO_JWT_SECRET = portfolio;
     }
   });
 });

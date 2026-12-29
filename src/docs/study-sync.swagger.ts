@@ -36,7 +36,7 @@ const secured = (operation: Record<string, unknown>) => ({
   responses: {
     ...(operation.responses as Record<string, unknown>),
     401: error('Missing or expired token'),
-    503: error('STUDYSYNC_JWT_SECRET is not set'),
+    503: error('No JWT secret is configured'),
   },
 });
 
@@ -65,7 +65,7 @@ export const studySyncPaths = {
         400: error('Missing username or password'),
         401: error('Wrong username or password'),
         429: error('Too many failed attempts'),
-        503: error('STUDYSYNC_JWT_SECRET is not set'),
+        503: error('No JWT secret is configured'),
       },
     },
   },

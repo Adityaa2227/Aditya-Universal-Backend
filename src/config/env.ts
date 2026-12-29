@@ -34,7 +34,7 @@ const envSchema = z.object({
   OPENROUTER_MODEL: z.string().optional(),
   GEMINI_MODEL: z.string().optional(),
 
-  // StudySync module. Optional: without it /api/v1/study-sync answers 503.
+  // StudySync module. Optional: falls back to PORTFOLIO_JWT_SECRET.
   STUDYSYNC_JWT_SECRET: z.string().optional(),
 
   // Portfolio module (adityaagarwalportfolio.vercel.app). All optional: when the

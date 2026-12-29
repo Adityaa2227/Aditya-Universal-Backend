@@ -40,9 +40,6 @@ services:
         sync: false
       - key: GEMINI_MODEL
         value: gemini-2.5-flash
-      # StudySync module - set in Render Dashboard > Environment
-      - key: STUDYSYNC_JWT_SECRET
-        sync: false
       # Portfolio module - set these in Render Dashboard > Environment
       - key: PORTFOLIO_MONGODB_URI
         sync: false
