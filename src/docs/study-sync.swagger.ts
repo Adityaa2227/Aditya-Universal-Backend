@@ -1,0 +1,196 @@
+// OpenAPI paths for the StudySync module, merged into swagger.ts.
+
+const BASE = '/api/v1/study-sync';
+
+const error = (description: string) => ({
+  description,
+  content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
+});
+
+const ok = (description: string, data: unknown) => ({
+  description,
+  content: { 'application/json': { example: { success: true, data, message: 'Success' } } },
+});
+
+const query = (name: string, description: string) => ({
+  name,
+  in: 'query',
+  required: false,
+  description,
+  schema: { type: 'string' },
+});
+
+const entry = {
+  member: 'aditya',
+  date: '2026-12-29',
+  dsa: 'fire',
+  topics: ['SQL'],
+  hours: 2.5,
+  updatedAt: '2026-12-29T15:30:00.000Z',
+};
+
+const secured = (operation: Record<string, unknown>) => ({
+  tags: ['StudySync'],
+  security: [{ studySyncAuth: [] }],
+  ...operation,
+  responses: {
+    ...(operation.responses as Record<string, unknown>),
+    401: error('Missing or expired token'),
+    503: error('No JWT secret is configured'),
+  },
+});
+
+export const studySyncPaths = {
+  [`${BASE}/auth/login`]: {
+    post: {
+      tags: ['StudySync'],
+      summary: 'Member login',
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              required: ['username', 'password'],
+              properties: {
+                username: { type: 'string', enum: ['aditya', 'priyanka', 'anushka'] },
+                password: { type: 'string', format: 'password' },
+              },
+            },
+          },
+        },
+      },
+      responses: {
+        200: ok('Logged in', { username: 'aditya', name: 'Aditya', token: '<jwt>' }),
+        400: error('Missing username or password'),
+        401: error('Wrong username or password'),
+        429: error('Too many failed attempts'),
+        503: error('No JWT secret is configured'),
+      },
+    },
+  },
+  [`${BASE}/auth/me`]: {
+    get: secured({
+      summary: 'Current member',
+      responses: { 200: ok('Member', { username: 'aditya', name: 'Aditya' }) },
+    }),
+  },
+  [`${BASE}/members`]: {
+    get: secured({
+      summary: 'The three members',
+      responses: { 200: ok('Members', [{ username: 'aditya', name: 'Aditya' }]) },
+    }),
+  },
+  [`${BASE}/entries`]: {
+    get: secured({
+      summary: "Everyone's entries in a date range (default: this month, at most 366 days)",
+      parameters: [
+        query('from', 'YYYY-MM-DD'),
+        query('to', 'YYYY-MM-DD'),
+        query('member', 'aditya, priyanka or anushka'),
+      ],
+      responses: {
+        200: ok('Entries', { from: '2026-12-01', to: '2026-12-31', entries: [entry] }),
+        400: error('Invalid date, member or range'),
+      },
+    }),
+  },
+  [`${BASE}/entries/{date}`]: {
+    patch: secured({
+      summary: 'Create or change your own entry for a date',
+      description:
+        'Only the fields sent change. A future date accepts topics only, not a mark or hours.',
+      parameters: [
+        {
+          name: 'date',
+          in: 'path',
+          required: true,
+          description: 'YYYY-MM-DD (Asia/Kolkata)',
+          schema: { type: 'string', format: 'date' },
+        },
+      ],
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                dsa: { type: 'string', enum: ['fire', 'clown'], nullable: true },
+                topics: { type: 'array', maxItems: 20, items: { type: 'string', maxLength: 80 } },
+                hours: { type: 'number', minimum: 0, maximum: 24, nullable: true },
+              },
+              example: { dsa: 'fire', topics: ['SQL'], hours: 2.5 },
+            },
+          },
+        },
+      },
+      responses: {
+        200: ok('Saved entry', entry),
+        400: error('Invalid date or fields'),
+      },
+    }),
+  },
+  [`${BASE}/month`]: {
+    get: secured({
+      summary: 'Planner month view',
+      parameters: [query('month', 'YYYY-MM (default: this month)')],
+      responses: {
+        200: ok('Every day of the month', {
+          month: '2026-12',
+          today: '2026-12-29',
+          members: [{ username: 'aditya', name: 'Aditya' }],
+          days: [{ date: '2026-12-29', entries: { aditya: entry, priyanka: null, anushka: null } }],
+        }),
+        400: error('Invalid month'),
+      },
+    }),
+  },
+  [`${BASE}/summary`]: {
+    get: secured({
+      summary: 'Streaks, consistency, leaderboard, hours trend, topics, today',
+      description:
+        "Only fire days count. 'today' and streaks are always as of now; the rest is for the month.",
+      parameters: [query('month', 'YYYY-MM (default: this month)')],
+      responses: {
+        200: ok('Summary', {
+          month: '2026-12',
+          today: {
+            date: '2026-12-29',
+            done: 1,
+            marked: 1,
+            total: 3,
+            members: [{ username: 'aditya', name: 'Aditya', dsa: 'fire' }],
+          },
+          members: [
+            {
+              username: 'aditya',
+              name: 'Aditya',
+              currentStreak: 1,
+              longestStreak: 1,
+              fireDays: 1,
+              clownDays: 0,
+              daysCounted: 1,
+              consistency: 100,
+              totalHours: 2.5,
+            },
+          ],
+          leaderboard: [
+            {
+              rank: 1,
+              username: 'aditya',
+              name: 'Aditya',
+              fireDays: 1,
+              consistency: 100,
+              totalHours: 2.5,
+            },
+          ],
+          hoursTrend: [{ date: '2026-12-29', aditya: 2.5, priyanka: null, anushka: null }],
+          topics: [{ topic: 'SQL', total: 1, byMember: { aditya: 1, priyanka: 0, anushka: 0 } }],
+        }),
+        400: error('Invalid month'),
+      },
+    }),
+  },
+};

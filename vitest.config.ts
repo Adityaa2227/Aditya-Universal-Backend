@@ -13,6 +13,7 @@ export default defineConfig({
       MONGODB_URI: 'mongodb://127.0.0.1:1/test',
       PORTFOLIO_MONGODB_URI: 'mongodb://127.0.0.1:1/portfolio-test',
       PORTFOLIO_JWT_SECRET: 'test-secret',
+      STUDYSYNC_JWT_SECRET: 'study-test-secret',
       BREVO_API_KEY: '',
       GROQ_API_KEY: '',
       GEMINI_API_KEY: '',

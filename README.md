@@ -67,6 +67,19 @@ Backend for **adityaagarwalportfolio.vercel.app**: projects, resume, reviews, co
 
 Tests: `npm test` (vitest + supertest; never touches a real database).
 
+### 📚 4. StudySync (`/api/v1/study-sync`)
+DSA study tracker for Aditya, Priyanka and Anushka. One entry per person per date (Asia/Kolkata): a DSA mark (`fire` / `clown`), extra topics and optional hours. Uses the main database (`MONGODB_URI`). Signs logins with `PORTFOLIO_JWT_SECRET`, or `STUDYSYNC_JWT_SECRET` if you set one; with neither, the module answers `503` and the rest keeps running. There is no sign-up: create the accounts with `npm run studysync:create-users`. 🔒 = needs `Authorization: Bearer <token>` from `/auth/login`.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/v1/study-sync/auth/login` | Member login (10 failed attempts / 15 min per IP) |
+| `GET` | `/api/v1/study-sync/auth/me` 🔒 | Current member |
+| `GET` | `/api/v1/study-sync/members` 🔒 | The three members |
+| `GET` | `/api/v1/study-sync/entries?from=&to=&member=` 🔒 | Everyone's entries (default: this month) |
+| `PATCH` | `/api/v1/study-sync/entries/:date` 🔒 | Create or change **your own** entry; only the fields sent change |
+| `GET` | `/api/v1/study-sync/month?month=YYYY-MM` 🔒 | Planner: every day with each member's entry |
+| `GET` | `/api/v1/study-sync/summary?month=YYYY-MM` 🔒 | Streaks, consistency, leaderboard, hours trend, topics, today's x of 3 |
+
 ---
 
 ## 3. Technology Stack
@@ -111,7 +124,8 @@ aditya-backend/
     │   └── swagger.ts        # OpenAPI 3.0 specification & schema registry
     ├── modules/              # Pluggable feature modules
     │   ├── health/           # Health check module (/health)
-    │   └── form-filler/      # Form filler AI module (/api/v1/form-filler)
+    │   ├── form-filler/      # Form filler AI module (/api/v1/form-filler)
+    │   └── study-sync/       # Study tracker module (/api/v1/study-sync)
     ├── routes.ts             # Central API route registration (/api/v1)
     ├── app.ts                # Express app & middleware setup
     └── server.ts             # Server entrypoint & graceful shutdown

@@ -34,6 +34,9 @@ const envSchema = z.object({
   OPENROUTER_MODEL: z.string().optional(),
   GEMINI_MODEL: z.string().optional(),
 
+  // StudySync module. Optional: falls back to PORTFOLIO_JWT_SECRET.
+  STUDYSYNC_JWT_SECRET: z.string().optional(),
+
   // Portfolio module (adityaagarwalportfolio.vercel.app). All optional: when the
   // database URI or JWT secret is missing, /api/v1/portfolio answers 503 instead of
   // stopping the whole backend.
