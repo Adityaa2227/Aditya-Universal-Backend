@@ -303,7 +303,7 @@ export const studySyncPaths = {
   },
   [`${BASE}/summary`]: {
     get: secured({
-      summary: 'Streaks, consistency, leaderboard, hours trend, topics, today',
+      summary: 'Streaks, consistency, leaderboard, penalty jar, hours trend, topics, today',
       description:
         "Only fire days count. 'today' and streaks are always as of now; the rest is for the month.",
       parameters: [query('month', 'YYYY-MM (default: this month)')],
@@ -340,6 +340,11 @@ export const studySyncPaths = {
               totalHours: 2.5,
             },
           ],
+          penalty: {
+            perClown: 10,
+            members: [{ username: 'aditya', clowns: 0, amount: 0 }],
+            owesMost: [],
+          },
           hoursTrend: [{ date: '2026-12-29', aditya: 2.5, priyanka: null, anushka: null }],
           topics: [{ topic: 'SQL', total: 1, byMember: { aditya: 1, priyanka: 0, anushka: 0 } }],
         }),

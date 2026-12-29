@@ -356,6 +356,34 @@ describe('summary', () => {
     expect(empty.members[0].consistency).toBe(0);
   });
 
+  it('counts ₹10 per clown day in the month, and nothing for unlogged days', () => {
+    expect(summary.penalty).toEqual({
+      perClown: 10,
+      members: [
+        { username: 'aditya', clowns: 0, amount: 0 },
+        { username: 'priyanka', clowns: 1, amount: 10 },
+        { username: 'anushka', clowns: 0, amount: 0 },
+      ],
+      owesMost: ['priyanka'],
+    });
+  });
+
+  it('lists everyone tied for most, and starts each month from zero', () => {
+    const days = [
+      entry('aditya', '2026-01-30', 'clown'),
+      entry('aditya', '2026-02-01', 'clown'),
+      entry('anushka', '2026-02-02', 'clown'),
+    ];
+    expect(buildSummary(days, '2026-02', '2026-02-02').penalty.owesMost).toEqual([
+      'aditya',
+      'anushka',
+    ]);
+    expect(buildSummary(days, '2026-03', '2026-03-01').penalty.owesMost).toEqual([]);
+    // Correcting the day corrects the count.
+    days[1] = entry('aditya', '2026-02-01', 'fire');
+    expect(buildSummary(days, '2026-02', '2026-02-02').penalty.members[0].amount).toBe(0);
+  });
+
   it('builds the hours trend up to today', () => {
     expect(summary.hoursTrend).toEqual([
       { date: '2026-02-01', aditya: 2, priyanka: 4, anushka: 5 },

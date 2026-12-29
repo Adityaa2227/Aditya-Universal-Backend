@@ -7,6 +7,9 @@ import type { IStudyEntry } from './study-sync.model';
 
 type Entry = Pick<IStudyEntry, 'member' | 'date' | 'dsa' | 'topics' | 'hours'>;
 
+/** Rupees owed to the jar for each clown day. It is only counted: no money moves here. */
+export const PENALTY_PER_CLOWN = 10;
+
 const round = (n: number): number => Math.round(n * 100) / 100;
 
 /**
@@ -85,6 +88,19 @@ export const buildSummary = (entries: Entry[], month: string, today: string) => 
     totalHours: m.totalHours,
   }));
 
+  // From the marks in this month only, so correcting a day corrects the count.
+  const owed = members.map((m) => ({
+    username: m.username,
+    clowns: m.clownDays,
+    amount: m.clownDays * PENALTY_PER_CLOWN,
+  }));
+  const most = Math.max(...owed.map((m) => m.amount));
+  const penalty = {
+    perClown: PENALTY_PER_CLOWN,
+    members: owed,
+    owesMost: most ? owed.filter((m) => m.amount === most).map((m) => m.username) : [],
+  };
+
   const hoursTrend = datesBetween(first, until).map((date) => ({
     date,
     ...(Object.fromEntries(
@@ -131,6 +147,7 @@ export const buildSummary = (entries: Entry[], month: string, today: string) => 
     },
     members,
     leaderboard,
+    penalty,
     hoursTrend,
     topics: [...topics.values()].sort(
       (a, b) => b.total - a.total || a.topic.localeCompare(b.topic),

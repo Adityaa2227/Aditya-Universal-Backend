@@ -85,7 +85,7 @@ DSA study tracker for Aditya, Priyanka and Anushka. One entry per person per stu
 | `POST` / `DELETE` | `/api/v1/study-sync/push/subscribe` 🔒 | Turn notifications on / off for a device |
 | `POST` | `/api/v1/study-sync/nudge/:username` 🔒 | Nudge a friend to study (up to 4 an hour per pair) |
 | `GET` | `/api/v1/study-sync/month?month=YYYY-MM` 🔒 | Planner: every day with each member's entry |
-| `GET` | `/api/v1/study-sync/summary?month=YYYY-MM` 🔒 | Streaks, consistency, leaderboard, hours trend, topics, today's x of 3 |
+| `GET` | `/api/v1/study-sync/summary?month=YYYY-MM` 🔒 | Streaks, consistency, leaderboard, penalty jar (₹10 per 🤡, counted only), hours trend, topics, today's x of 3 |
 
 ---
 
