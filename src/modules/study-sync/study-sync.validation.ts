@@ -12,6 +12,24 @@ export const loginSchema = z.object({
   password: z.string().min(1, 'Enter your password').max(72),
 });
 
+/** Only the three members can create an account, each with a password they choose. */
+export const registerSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .pipe(
+      z.enum(USERNAMES, {
+        errorMap: () => ({ message: `Username must be one of: ${USERNAMES.join(', ')}` }),
+      }),
+    ),
+  password: z
+    .string()
+    .min(8, 'Use at least 8 characters')
+    // bcrypt only reads the first 72 bytes
+    .refine((v) => Buffer.byteLength(v) <= 72, 'Password is too long'),
+});
+
 export const dateParamSchema = z.object({ date });
 
 export const monthQuerySchema = z.object({ month: month.optional() });

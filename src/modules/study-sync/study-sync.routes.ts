@@ -13,6 +13,7 @@ import {
   entryInputSchema,
   loginSchema,
   monthQuerySchema,
+  registerSchema,
 } from './study-sync.validation';
 
 const router = Router();
@@ -30,7 +31,7 @@ router.use((_req: Request, _res: Response, next: NextFunction) => {
   return next();
 });
 
-// Slows down password guessing: 10 failed logins per 15 minutes per IP.
+// Slows down password guessing: 10 failed logins or sign-ups per 15 minutes per IP.
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
@@ -39,7 +40,11 @@ const loginLimiter = rateLimit({
   legacyHeaders: false,
   handler: (_req, _res, next) => {
     next(
-      new AppError('Too many login attempts. Try again in 15 minutes.', 429, 'RATE_LIMIT_EXCEEDED'),
+      new AppError(
+        'Too many failed attempts. Try again in 15 minutes.',
+        429,
+        'RATE_LIMIT_EXCEEDED',
+      ),
     );
   },
 });
@@ -50,6 +55,14 @@ const withIndexes = (_req: Request, _res: Response, next: NextFunction): void =>
 };
 
 router.post('/auth/login', loginLimiter, validateRequest({ body: loginSchema }), C.login);
+
+router.post(
+  '/auth/register',
+  loginLimiter,
+  validateRequest({ body: registerSchema }),
+  withIndexes,
+  C.register,
+);
 
 // Everything below needs a logged-in member.
 router.use(requireMember);

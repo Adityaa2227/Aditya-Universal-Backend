@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { sendSuccess } from '../../core/utils/response';
+import { sendCreated, sendSuccess } from '../../core/utils/response';
 import { MEMBERS, Username } from './study-sync.members';
 import { StudySyncService } from './study-sync.service';
 import { EntriesQuery, EntryInput } from './study-sync.validation';
@@ -11,6 +11,15 @@ export class StudySyncController {
     try {
       const { username, password } = req.body as { username: string; password: string };
       sendSuccess(res, await StudySyncService.login(username, password), 'Logged in');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async register(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { username, password } = req.body as { username: Username; password: string };
+      sendCreated(res, await StudySyncService.register(username, password), 'Account created');
     } catch (error) {
       next(error);
     }

@@ -26,6 +26,25 @@ export class StudySyncService {
     };
   }
 
+  /** First come, only once: an existing account is never overwritten. */
+  public static async register(username: Username, password: string) {
+    const passwordHash = await bcrypt.hash(password, 10);
+    const passwordChangedAt = new Date();
+    const result = await StudyMember.updateOne(
+      { username },
+      { $setOnInsert: { passwordHash, passwordChangedAt } },
+      { upsert: true, runValidators: true },
+    );
+    if (!result.upsertedCount) {
+      throw AppError.conflict('This account already exists. Log in instead.');
+    }
+    return {
+      username,
+      name: nameOf(username),
+      token: signMemberToken(username, passwordChangedAt),
+    };
+  }
+
   /** Creates the account, or sets a new password (which logs out older sessions). */
   public static async setPassword(username: Username, password: string): Promise<void> {
     const passwordHash = await bcrypt.hash(password, 10);

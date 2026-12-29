@@ -1,5 +1,5 @@
-// The only three people who can use StudySync. There is no sign-up: accounts are
-// created by scripts/create-study-sync-users.ts.
+// The only three people who can use StudySync. Each creates their own account
+// once (POST /auth/register). scripts/create-study-sync-users.ts can reset passwords.
 
 export const MEMBERS = [
   { username: 'aditya', name: 'Aditya' },
