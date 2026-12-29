@@ -86,10 +86,15 @@ export const entryInputSchema = z
     dsa: z.enum(DSA_MARKS).nullable().optional(),
     topics: z.array(z.string().trim().min(1, 'A topic can’t be empty').max(80)).max(20).optional(),
     hours: z.number().min(0).max(24).nullable().optional(),
+    leave: z.boolean().optional(),
   })
   .strict()
-  .refine((v) => v.dsa !== undefined || v.topics !== undefined || v.hours !== undefined, {
-    message: 'Send dsa, topics or hours',
+  .superRefine((v, ctx) => {
+    const fail = (message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+    if (Object.values(v).every((value) => value === undefined)) {
+      fail('Send dsa, topics, hours or leave');
+    }
+    if (v.leave && v.dsa) fail('A day off can’t also have a 🔥 or 🤡');
   });
 
 export type EntryInput = z.infer<typeof entryInputSchema>;

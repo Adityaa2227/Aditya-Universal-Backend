@@ -2,7 +2,8 @@
 
 import { AppError } from '../../core/errors/AppError';
 import { logger } from '../../core/utils/logger';
-import { addDays, DAY_STARTS_AT_HOUR, todayInIndia } from './study-sync.dates';
+import { addDays, datesBetween, DAY_STARTS_AT_HOUR, todayInIndia } from './study-sync.dates';
+import { leaveKey, loadLeave } from './study-sync.leave';
 import { MEMBERS, Username } from './study-sync.members';
 import { dayTexts, writeDayTexts, yesterdayOf } from './study-sync.ai';
 import {
@@ -75,14 +76,23 @@ const markedOn = async (date: string): Promise<Set<Username>> => {
   return new Set(entries.filter((e) => e.dsa).map((e) => e.member));
 };
 
+/** The members on a day off: leave taken and no mark. */
+const offOn = async (date: string, marked: Set<Username>): Promise<Set<Username>> => {
+  const leave = await loadLeave();
+  return new Set(
+    MEMBERS.map((m) => m.username).filter((u) => !marked.has(u) && leave.has(leaveKey(u, date))),
+  );
+};
+
 export const sendDueReminders = async (now = new Date()): Promise<void> => {
   const hour = dueReminderHour(now);
   if (hour === null) return;
   const date = todayInIndia(now);
   const marked = await markedOn(date);
+  const off = await offOn(date, marked);
 
   for (const { username } of MEMBERS) {
-    if (marked.has(username)) continue;
+    if (marked.has(username) || off.has(username)) continue;
     const id = `reminder:${username}:${date}:${hour}`;
     if (!(await claimNotice(id))) continue;
     const text = await pickText(id, username, date, hour);
@@ -104,20 +114,22 @@ export const notifyLogged = async (
   if (!(await claimNotice(`logged:${member}:${date}`))) return;
   const name = MEMBERS.find((m) => m.username === member)?.name ?? member;
   const marked = (await markedOn(date)).add(member);
-  const waiting = MEMBERS.filter((m) => !marked.has(m.username)).length;
+  const off = await offOn(date, marked);
+  const waiting = MEMBERS.filter((m) => !marked.has(m.username) && !off.has(m.username)).length;
   const tag = `logged-${member}-${date}`;
   const day = Date.parse(`${date}T00:00:00Z`) / 86_400_000;
 
   await Promise.all(
     MEMBERS.map(async ({ username }, index) => {
-      if (username === member) return undefined;
+      if (username === member || off.has(username)) return undefined;
       let text: NotificationText;
       if (marked.has(username)) {
         text = {
           title: `${name} ne bhi log kar diya${dsa === 'fire' ? ' 🔥' : ''}`,
           body: topics.length ? `Topics: ${topics.join(', ')}` : 'Aaj ka hisaab update ho gaya.',
         };
-      } else if (waiting === 1) {
+      } else if (waiting === 1 && !off.size) {
+        // "Both others have logged" is only true when nobody is on a day off.
         text = LAST_ONE_TEXT;
       } else {
         // The recipient's AI lines if there are any; each friend gets them a different one.
@@ -161,6 +173,10 @@ export const sendNudge = async (from: Username, to: string): Promise<{ sent: boo
   if (target.username === from) throw AppError.badRequest('You can’t nudge yourself');
 
   const now = new Date();
+  const today = todayInIndia(now);
+  if ((await offOn(today, await markedOn(today))).has(target.username)) {
+    throw AppError.conflict(`${target.name} is on a day off today, so no nudge was used.`);
+  }
   const pair = `nudge:${from}:${target.username}`;
   const claim = await claimNudge(pair, now);
   if (!claim) {
@@ -195,16 +211,31 @@ export const sendNudge = async (from: Username, to: string): Promise<{ sent: boo
 
 const WEEKLY_HOUR = 12;
 
-/** The result of a week, from each member's number of fire days. */
-export const weeklyResult = (fires: Record<Username, number>): { title: string; body: string } => {
-  const counts = MEMBERS.map((m) => ({ name: m.name, fires: fires[m.username] }));
-  const most = Math.max(...counts.map((c) => c.fires));
-  const least = Math.min(...counts.map((c) => c.fires));
-  const names = (n: number) =>
-    counts
-      .filter((c) => c.fires === n)
+/**
+ * The result of a week. Members are compared by the share of their days that were fire,
+ * leaving days off out, so leave neither helps nor hurts. With no leave this is the same
+ * as counting fire days.
+ */
+export const weeklyResult = (
+  fires: Record<Username, number>,
+  daysOff: Partial<Record<Username, number>> = {},
+): { title: string; body: string } => {
+  const counts = MEMBERS.map((m) => ({
+    name: m.name,
+    fires: fires[m.username],
+    days: 7 - (daysOff[m.username] ?? 0),
+  }))
+    .filter((c) => c.days > 0)
+    .map((c) => ({ ...c, rate: c.fires / c.days }));
+  const most = Math.max(0, ...counts.map((c) => c.rate));
+  const least = Math.min(...counts.map((c) => c.rate));
+  const at = (rate: number) => counts.filter((c) => c.rate === rate);
+  const names = (rate: number) =>
+    at(rate)
       .map((c) => c.name)
       .join(' & ');
+  /** "3 🔥", or each person's own count when days off make them differ. */
+  const tally = (rate: number) => [...new Set(at(rate).map((c) => c.fires))].join(' / ') + ' 🔥';
 
   if (most === 0) {
     return {
@@ -212,15 +243,19 @@ export const weeklyResult = (fires: Record<Username, number>): { title: string; 
       body: 'Ek bhi 🔥 nahi. Naya hafta, naya chance!',
     };
   }
-  if (most === least) {
+  if (counts.length > 1 && most === least) {
+    const even = new Set(counts.map((c) => c.fires)).size === 1;
     return {
-      title: `🤝 Week tie raha (${most} 🔥 each)`,
-      body: 'Teeno barabar. Agle hafte faisla!',
+      title: even ? `🤝 Week tie raha (${counts[0].fires} 🔥 each)` : '🤝 Week tie raha',
+      body: `${counts.length === 3 ? 'Teeno' : 'Dono'} barabar. Agle hafte faisla!`,
     };
   }
   return {
-    title: `🏆 Week ka winner: ${names(most)} (${most} 🔥)`,
-    body: `🤡 Week ka clown: ${names(least)} (${least} 🔥). Agle hafte badla lo!`,
+    title: `🏆 Week ka winner: ${names(most)} (${tally(most)})`,
+    body:
+      counts.length > 1
+        ? `🤡 Week ka clown: ${names(least)} (${tally(least)}). Agle hafte badla lo!`
+        : 'Baaki sab chutti pe the. Agle hafte muqabla!',
   };
 };
 
@@ -234,7 +269,7 @@ export const sendWeeklyResult = async (now = new Date()): Promise<void> => {
   const entries = await StudyEntry.find({
     date: { $gte: addDays(monday, -7), $lte: addDays(monday, -1) },
   })
-    .select('member dsa')
+    .select('member date dsa')
     .lean();
   if (!entries.length) return;
   if (!(await claimNotice(`weekly:${monday}`))) return;
@@ -245,9 +280,21 @@ export const sendWeeklyResult = async (now = new Date()): Promise<void> => {
       entries.filter((e) => e.member === m.username && e.dsa === 'fire').length,
     ]),
   ) as Record<Username, number>;
+  const leave = await loadLeave();
+  const week = datesBetween(addDays(monday, -7), addDays(monday, -1));
+  const daysOff = Object.fromEntries(
+    MEMBERS.map(({ username }) => [
+      username,
+      week.filter(
+        (date) =>
+          leave.has(leaveKey(username, date)) &&
+          !entries.some((e) => e.member === username && e.date === date && e.dsa),
+      ).length,
+    ]),
+  ) as Record<Username, number>;
   await sendToMembers(
     MEMBERS.map((m) => m.username),
-    { ...weeklyResult(fires), url: '/', tag: `weekly-${monday}` },
+    { ...weeklyResult(fires, daysOff), url: '/', tag: `weekly-${monday}` },
   );
 };
 

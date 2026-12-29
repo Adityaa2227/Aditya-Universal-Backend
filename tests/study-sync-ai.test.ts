@@ -11,6 +11,7 @@ import {
   StudyPushSubscription,
   StudySentNotice,
   StudyVapidKeys,
+  StudyLeave,
 } from '../src/modules/study-sync/study-sync.model';
 import { notifyLogged, sendDueReminders } from '../src/modules/study-sync/study-sync.notifications';
 
@@ -83,6 +84,8 @@ beforeEach(() => {
             : (e.date as string) < filter.date.$lt),
       ),
     )) as never);
+  vi.spyOn(StudyLeave, 'find').mockImplementation((() => query([])) as never);
+  vi.spyOn(StudyLeave, 'updateOne').mockResolvedValue({} as never);
   vi.spyOn(StudySentNotice, 'create').mockResolvedValue({} as never);
   vi.spyOn(StudySentNotice, 'findOne').mockImplementation((() => query(null)) as never);
   vi.spyOn(StudySentNotice, 'updateOne').mockResolvedValue({} as never);
@@ -209,5 +212,16 @@ describe('sending', () => {
     expect(roasts).toContain(sentTo('anushka')[0].title);
     expect(roasts).not.toContain(sentTo('aditya')[0].title);
     expect(roasts).not.toContain(sentTo('priyanka')[0].title);
+  });
+});
+
+describe('the day after a day off', () => {
+  it('is neither roasted nor called unlogged', async () => {
+    vi.spyOn(StudyLeave, 'find').mockImplementation((() =>
+      query([{ _id: 'x', member: 'aditya', dates: ['2026-03-09'] }])) as never);
+    await writeDayTexts(NOON);
+    expect(prompt()).toContain('Yesterday was a day off');
+    expect(prompt()).not.toContain('not logged');
+    expect(prompt()).not.toMatch(/sick|exam/i);
   });
 });

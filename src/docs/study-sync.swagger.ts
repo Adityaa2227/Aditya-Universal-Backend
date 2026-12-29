@@ -26,6 +26,7 @@ const entry = {
   dsa: 'fire',
   topics: ['SQL'],
   hours: 2.5,
+  leave: false,
   updatedAt: '2026-12-29T15:30:00.000Z',
 };
 
@@ -127,7 +128,9 @@ export const studySyncPaths = {
     patch: secured({
       summary: 'Create or change your own entry for a date',
       description:
-        'Only the fields sent change. A future date accepts topics only, not a mark or hours.',
+        'Only the fields sent change. A future date accepts topics and leave, not a mark or hours. ' +
+        'leave is your day off (4 a month): set or remove it for today or later, until the day ' +
+        'ends at 5 AM. Marking an open day off gives it back. It can’t be sent with a mark.',
       parameters: [
         {
           name: 'date',
@@ -148,6 +151,7 @@ export const studySyncPaths = {
                 dsa: { type: 'string', enum: ['fire', 'clown'], nullable: true },
                 topics: { type: 'array', maxItems: 20, items: { type: 'string', maxLength: 80 } },
                 hours: { type: 'number', minimum: 0, maximum: 24, nullable: true },
+                leave: { type: 'boolean' },
               },
               example: { dsa: 'fire', topics: ['SQL'], hours: 2.5 },
             },
@@ -156,7 +160,10 @@ export const studySyncPaths = {
       },
       responses: {
         200: ok('Saved entry', entry),
-        400: error('Invalid date or fields'),
+        400: error(
+          'Invalid date or fields, all 4 days off used, a day off on a marked or ended day, ' +
+            'or marking a past day off',
+        ),
       },
     }),
   },
@@ -244,7 +251,7 @@ export const studySyncPaths = {
             done: 1,
             marked: 1,
             total: 3,
-            members: [{ username: 'aditya', name: 'Aditya', dsa: 'fire' }],
+            members: [{ username: 'aditya', name: 'Aditya', dsa: 'fire', leave: false }],
           },
           members: [
             {
@@ -257,6 +264,7 @@ export const studySyncPaths = {
               daysCounted: 1,
               consistency: 100,
               totalHours: 2.5,
+              leave: { used: 1, limit: 4 },
             },
           ],
           leaderboard: [

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { logger } from '../../core/utils/logger';
 import { executeFormFillerFallbackText } from '../form-filler/form-filler.ai';
 import { addDays, todayInIndia } from './study-sync.dates';
+import { leaveKey, loadLeave } from './study-sync.leave';
 import { MEMBERS, Username } from './study-sync.members';
 import { LOG_HOURS, NotificationText, REMINDER_HOURS, STUDY_HOURS } from './study-sync.messages';
 import {
@@ -40,19 +41,23 @@ The first ${STUDY_HOURS.length} (${STUDY_HOURS.map(clock).join(', ')}) push the 
 The last ${LOG_HOURS.length} (${LOG_HOURS.map(clock).join(', ')}) ask the reader to log today as 🔥 (studied) or 🤡 (skipped) before the day ends at 5 AM. One or two of these may mention the ₹${PENALTY_PER_MISSED} penalty for a day that is not logged.
 "nudges" has exactly ${NUDGE_COUNT} items, used when a friend has logged today and the reader has not. Each body contains {name} where the friend's name goes, and says nothing about yesterday or about how the friend's day went.`;
 
-export type Yesterday = 'fire' | 'clown' | 'not logged';
+export type Yesterday = 'fire' | 'clown' | 'not logged' | 'day off';
 
 const MOOD: Record<Yesterday, string> = {
   fire: 'Yesterday was fire. Hype them up to keep the streak going.',
   clown: 'Yesterday was a clown day. Roast them about skipping study, to get them studying today.',
   'not logged': 'Yesterday was not logged at all. Tease them for forgetting.',
+  'day off': 'Yesterday was a day off. Welcome them back warmly. No roasting or teasing about it.',
 };
 
 export const yesterdayOf = async (member: Username, date: string): Promise<Yesterday> => {
   const entries = await StudyEntry.find({ date: addDays(date, -1) })
     .select('member dsa')
     .lean();
-  return entries.find((e) => e.member === member)?.dsa ?? 'not logged';
+  const mark = entries.find((e) => e.member === member)?.dsa;
+  if (mark) return mark;
+  const leave = await loadLeave();
+  return leave.has(leaveKey(member, addDays(date, -1))) ? 'day off' : 'not logged';
 };
 
 const textSchema = z
@@ -156,7 +161,14 @@ const writeFor = async (member: Username, name: string, date: string, now: Date)
     .select('date dsa')
     .lean();
   const fires = new Set(history.filter((e) => e.dsa === 'fire').map((e) => e.date));
-  const yesterday = history.find((e) => e.date === addDays(date, -1))?.dsa ?? 'not logged';
+  const yesterday = await yesterdayOf(member, date);
+  const marked = new Set(history.filter((e) => e.dsa).map((e) => e.date));
+  const daysOff = new Set(
+    [...(await loadLeave())]
+      .filter((key) => key.startsWith(`${member}|`))
+      .map((key) => key.split('|')[1])
+      .filter((d) => !marked.has(d)),
+  );
   const earlier = await StudyDayTexts.find({
     member,
     date: { $gte: addDays(date, -7), $lt: date },
@@ -172,7 +184,7 @@ const writeFor = async (member: Username, name: string, date: string, now: Date)
     [
       `Reader's first name: ${name}`,
       MOOD[yesterday],
-      `Current fire streak: ${streaks(fires, date, false).current} days`,
+      `Current fire streak: ${streaks(fires, date, false, daysOff).current} days`,
       'Do not repeat any of these recent texts:',
       ...recent.map((t) => `- ${t.title} | ${t.body}`),
     ].join('\n'),

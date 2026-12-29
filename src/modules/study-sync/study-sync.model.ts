@@ -45,6 +45,22 @@ const entrySchema = new Schema<IStudyEntry>(
 );
 entrySchema.index({ member: 1, date: 1 }, { unique: true });
 
+export interface IStudyLeave {
+  _id: string; // member:YYYY-MM
+  member: Username;
+  dates: string[]; // the days off taken that month
+}
+
+const leaveSchema = new Schema<IStudyLeave>(
+  {
+    _id: { type: String, required: true },
+    member: { type: String, enum: USERNAMES, required: true },
+    dates: { type: [String], default: [] },
+  },
+  { versionKey: false },
+);
+
+export const StudyLeave = model<IStudyLeave>('StudySyncLeave', leaveSchema);
 export const StudyMember = model<IStudyMember>('StudySyncMember', memberSchema);
 export const StudyEntry = model<IStudyEntry>('StudySyncEntry', entrySchema);
 

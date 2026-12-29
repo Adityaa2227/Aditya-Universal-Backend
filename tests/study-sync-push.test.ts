@@ -13,6 +13,7 @@ import {
   StudyPushSubscription,
   StudySentNotice,
   StudyVapidKeys,
+  StudyLeave,
 } from '../src/modules/study-sync/study-sync.model';
 import {
   dueReminderHour,
@@ -20,6 +21,7 @@ import {
   sendDueReminders,
   sendWeeklyResult,
   weeklyResult,
+  sendNudge,
 } from '../src/modules/study-sync/study-sync.notifications';
 import {
   FRIEND_LOGGED_TEXTS,
@@ -67,6 +69,8 @@ beforeEach(() => {
   vi.spyOn(StudyMember, 'createIndexes').mockResolvedValue(undefined as never);
   vi.spyOn(StudyPushSubscription, 'createIndexes').mockResolvedValue(undefined as never);
   vi.spyOn(StudyEntry, 'find').mockImplementation((() => query(marked)) as never);
+  vi.spyOn(StudyLeave, 'find').mockImplementation((() => query([])) as never);
+  vi.spyOn(StudyLeave, 'updateOne').mockResolvedValue({} as never);
   vi.spyOn(StudyEntry, 'findOne').mockImplementation((() => query(null)) as never);
   vi.spyOn(StudyEntry, 'findOneAndUpdate').mockImplementation((() =>
     query({ topics: ['SQL'] })) as never);
@@ -415,5 +419,44 @@ describe('weekly winner', () => {
     await sendWeeklyResult(at('09', '13:00'));
     expect(send).not.toHaveBeenCalled();
     expect(notices.size).toBe(0);
+  });
+});
+
+describe('on a day off', () => {
+  const day = (date: string) => [{ _id: 'x', member: 'anushka', dates: [date] }];
+  const takeDay = (date: string) =>
+    vi.spyOn(StudyLeave, 'find').mockImplementation((() => query(day(date))) as never);
+
+  it('sends no reminder', async () => {
+    takeDay('2026-03-10');
+    await sendDueReminders(new Date('2026-03-10T23:00:00+05:30'));
+    expect(sentTo()).toEqual([`${ENDPOINT}-aditya`, `${ENDPOINT}-priyanka`]);
+  });
+
+  it('sends no hurry-up, and does not claim everyone else has logged', async () => {
+    takeDay('2026-03-10');
+    marked = [{ member: 'priyanka', dsa: 'fire' }];
+    await notifyLogged('priyanka', '2026-03-10', 'fire', []);
+    expect(sentTo()).toEqual([`${ENDPOINT}-aditya`]);
+    expect(FRIEND_LOGGED_TEXTS.map((t) => t.title)).toContain(payloads()[0].title);
+  });
+
+  it('turns a nudge away without using one', async () => {
+    takeDay(todayInIndia());
+    await expect(sendNudge('aditya', 'anushka')).rejects.toThrow('on a day off');
+    expect(send).not.toHaveBeenCalled();
+    expect(StudySentNotice.create).not.toHaveBeenCalled();
+  });
+
+  it('is left out of the weekly comparison', () => {
+    const fires = { aditya: 4, priyanka: 3, anushka: 3 };
+    // 3 of 3 days beats 4 of 7.
+    const result = weeklyResult(fires, { anushka: 4 });
+    expect(result.title).toContain('Anushka (3 🔥)');
+    expect(result.body).toContain('Priyanka (3 🔥)');
+    // A whole week off: neither winner nor clown.
+    expect(weeklyResult({ aditya: 5, priyanka: 2, anushka: 0 }, { anushka: 7 }).body).toContain(
+      'Priyanka',
+    );
   });
 });
