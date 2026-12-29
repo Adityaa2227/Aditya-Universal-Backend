@@ -6,14 +6,20 @@ import { AppError } from '../../core/errors/AppError';
 import { validateRequest } from '../../core/middleware/validate';
 import { isStudySyncConfigured, requireMember } from './study-sync.auth';
 import { StudySyncController as C } from './study-sync.controller';
-import { ensureStudySyncIndexes } from './study-sync.model';
+import { ensureStudySyncIndexes, ensureTaskIndexes } from './study-sync.model';
+import { startReminderScheduler } from './study-sync.notifications';
 import {
+  createTaskSchema,
   dateParamSchema,
   entriesQuerySchema,
   entryInputSchema,
   loginSchema,
   monthQuerySchema,
   registerSchema,
+  subscriptionSchema,
+  taskParamSchema,
+  updateTaskSchema,
+  unsubscribeSchema,
 } from './study-sync.validation';
 
 const router = Router();
@@ -64,6 +70,10 @@ router.post(
   C.register,
 );
 
+const withTaskIndexes = (_req: Request, _res: Response, next: NextFunction): void => {
+  ensureTaskIndexes().then(() => next(), next);
+};
+
 // Everything below needs a logged-in member.
 router.use(requireMember);
 
@@ -76,7 +86,22 @@ router.patch(
   withIndexes,
   C.saveEntry,
 );
+router.get('/push/public-key', C.publicKey);
+router.post('/push/subscribe', validateRequest({ body: subscriptionSchema }), C.subscribe);
+router.delete('/push/subscribe', validateRequest({ body: unsubscribeSchema }), C.unsubscribe);
+router.post('/nudge/:username', C.nudge);
+router.get('/tasks', C.listTasks);
+router.post('/tasks', validateRequest({ body: createTaskSchema }), withTaskIndexes, C.createTask);
+router.patch(
+  '/tasks/:id',
+  validateRequest({ params: taskParamSchema, body: updateTaskSchema }),
+  C.updateTask,
+);
+router.delete('/tasks/:id', validateRequest({ params: taskParamSchema }), C.deleteTask);
+router.post('/tasks/:id/remind', validateRequest({ params: taskParamSchema }), C.remindTask);
 router.get('/month', validateRequest({ query: monthQuerySchema }), C.month);
 router.get('/summary', validateRequest({ query: monthQuerySchema }), C.summary);
+
+startReminderScheduler(isStudySyncConfigured);
 
 export const studySyncRoutes = router;

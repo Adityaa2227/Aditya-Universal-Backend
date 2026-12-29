@@ -1,4 +1,4 @@
-﻿# Aditya Universal Backend Platform 🚀
+# Aditya Universal Backend Platform 🚀
 
 A production-grade, highly modular TypeScript backend platform built to power all of Aditya's personal websites, Chrome extensions (like Google Forms & Microsoft Forms AI Filler), automation tools, and future web applications.
 
@@ -68,18 +68,24 @@ Backend for **adityaagarwalportfolio.vercel.app**: projects, resume, reviews, co
 Tests: `npm test` (vitest + supertest; never touches a real database).
 
 ### 📚 4. StudySync (`/api/v1/study-sync`)
-DSA study tracker for Aditya, Priyanka and Anushka. One entry per person per date (Asia/Kolkata): a DSA mark (`fire` / `clown`), extra topics and optional hours. Uses the main database (`MONGODB_URI`). Signs logins with `PORTFOLIO_JWT_SECRET`, or `STUDYSYNC_JWT_SECRET` if you set one; with neither, the module answers `503` and the rest keeps running. Only the three members can sign up (`/auth/register`), once each. To reset a password, run `npm run studysync:create-users`. 🔒 = needs `Authorization: Bearer <token>` from `/auth/login`.
+DSA study tracker for Aditya, Priyanka and Anushka. One entry per person per study day (Asia/Kolkata, ending at 5 AM, so 2 AM counts as the previous date): a DSA mark (`fire` / `clown`), extra topics and optional hours. Uses the main database (`MONGODB_URI`). Signs logins with `PORTFOLIO_JWT_SECRET`, or `STUDYSYNC_JWT_SECRET` if you set one; with neither, the module answers `503` and the rest keeps running. Web push: a member's first DSA mark of the day pushes the others to log too, and anyone who hasn't marked is reminded to study at 11 AM, 1, 4, 6 and 8 PM, and to log the day at 10, 11 PM, 12, 1 and 2 AM IST. Chutti pass: 4 days off a month each (`leave: true` on `PATCH /entries/:date`, today or later until 5 AM), with no penalty, no broken streak and no reminders. Tasks, with or without a deadline, notify their owner at 10 AM (all pending), at 7 PM the evening before a deadline and 2 hours before a timed one; they never affect marks or penalties. Mondays at 12 PM everyone gets last week's winner and clown. Reminder and "hurry up" texts are written daily by the AI providers the form filler already uses (a roast after your own clown day), with written texts as the fallback. The VAPID keys are created on first use and kept in the database. Only the three members can sign up (`/auth/register`), once each. To reset a password, run `npm run studysync:create-users`. 🔒 = needs `Authorization: Bearer <token>` from `/auth/login`.
 
 | Method | Endpoint | Description |
 |---|---|---|
 | `POST` | `/api/v1/study-sync/auth/register` | Create your account (three members only, once) |
+| `GET` `POST` | `/api/v1/study-sync/tasks` 🔒 | Everyone's pending tasks; add your own |
+| `PATCH` `DELETE` | `/api/v1/study-sync/tasks/:id` 🔒 | Change, finish or delete your own task |
+| `POST` | `/api/v1/study-sync/tasks/:id/remind` 🔒 | Remind a friend (shares the nudge limit) |
 | `POST` | `/api/v1/study-sync/auth/login` | Member login (10 failed attempts / 15 min per IP) |
 | `GET` | `/api/v1/study-sync/auth/me` 🔒 | Current member |
 | `GET` | `/api/v1/study-sync/members` 🔒 | The three members |
 | `GET` | `/api/v1/study-sync/entries?from=&to=&member=` 🔒 | Everyone's entries (default: this month) |
 | `PATCH` | `/api/v1/study-sync/entries/:date` 🔒 | Create or change **your own** entry; only the fields sent change |
+| `GET` | `/api/v1/study-sync/push/public-key` 🔒 | Key for subscribing to web push |
+| `POST` / `DELETE` | `/api/v1/study-sync/push/subscribe` 🔒 | Turn notifications on / off for a device |
+| `POST` | `/api/v1/study-sync/nudge/:username` 🔒 | Nudge a friend to study (up to 4 an hour per pair) |
 | `GET` | `/api/v1/study-sync/month?month=YYYY-MM` 🔒 | Planner: every day with each member's entry |
-| `GET` | `/api/v1/study-sync/summary?month=YYYY-MM` 🔒 | Streaks, consistency, leaderboard, hours trend, topics, today's x of 3 |
+| `GET` | `/api/v1/study-sync/summary?month=YYYY-MM` 🔒 | Streaks, consistency, leaderboard, penalty jar (₹10 per 🤡, ₹20 per day not marked before it ended; counted only), hours trend, topics, today's x of 3 |
 
 ---
 

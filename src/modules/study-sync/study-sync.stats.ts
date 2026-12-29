@@ -1,42 +1,67 @@
 // Summary maths, kept free of the database so it can be tested on plain data.
 // Only fire days count for streaks, consistency and ranking.
 
-import { addDays, datesBetween, monthRange } from './study-sync.dates';
+import { addDays, datesBetween, monthRange, todayInIndia } from './study-sync.dates';
+import { LEAVE_PER_MONTH, leaveKey } from './study-sync.leave';
 import { MEMBERS, Username } from './study-sync.members';
 import type { IStudyEntry } from './study-sync.model';
 
-type Entry = Pick<IStudyEntry, 'member' | 'date' | 'dsa' | 'topics' | 'hours'>;
+type Entry = Pick<
+  IStudyEntry,
+  'member' | 'date' | 'dsa' | 'topics' | 'hours' | 'firstMarkedAt' | 'createdAt'
+>;
+
+/** Rupees owed to the jar. It is only counted: no money moves through the app. */
+export const PENALTY_PER_CLOWN = 10;
+export const PENALTY_PER_MISSED = 20;
+
+/** Marked before its study day ended. Older entries only have their creation time. */
+const onTime = (entry: Entry): boolean => {
+  const markedAt = entry.firstMarkedAt ?? entry.createdAt;
+  return Boolean(markedAt) && todayInIndia(markedAt) <= entry.date;
+};
 
 const round = (n: number): number => Math.round(n * 100) / 100;
 
 /**
  * Current streak: fire days in a row ending today. An unmarked today doesn't break it
- * (the day isn't over), a clown does.
+ * (the day isn't over), a clown does. Days off are stepped over: they neither break a
+ * streak nor add to it.
  */
 export const streaks = (
   fireDates: Set<string>,
   today: string,
   todayMarked: boolean,
+  daysOff: Set<string> = new Set(),
 ): { current: number; longest: number } => {
   let longest = 0;
-  for (const date of fireDates) {
-    if (date > today || fireDates.has(addDays(date, -1))) continue; // not the start of a run
-    let length = 1;
-    while (fireDates.has(addDays(date, length))) length += 1;
-    longest = Math.max(longest, length);
+  let run = 0;
+  let previous: string | undefined;
+  for (const date of [...fireDates].filter((d) => d <= today).sort()) {
+    let next = previous && addDays(previous, 1);
+    while (next && next < date && daysOff.has(next)) next = addDays(next, 1);
+    run = next === date ? run + 1 : 1;
+    previous = date;
+    longest = Math.max(longest, run);
   }
 
   let current = 0;
   let day = !fireDates.has(today) && !todayMarked ? addDays(today, -1) : today;
-  while (fireDates.has(day)) {
-    current += 1;
+  while (fireDates.has(day) || daysOff.has(day)) {
+    if (fireDates.has(day)) current += 1;
     day = addDays(day, -1);
   }
   return { current, longest };
 };
 
 /** `entries` must be every entry up to today: streaks look across months. */
-export const buildSummary = (entries: Entry[], month: string, today: string) => {
+export const buildSummary = (
+  entries: Entry[],
+  month: string,
+  today: string,
+  joined: Partial<Record<Username, string>> = {},
+  leave: Set<string> = new Set(),
+) => {
   const { first, last } = monthRange(month);
   const until = last < today ? last : today;
   // Consistency counts from the day the group started, the same day for all three.
@@ -46,17 +71,29 @@ export const buildSummary = (entries: Entry[], month: string, today: string) => 
   const byKey = new Map(entries.map((e) => [`${e.member}|${e.date}`, e]));
   const inMonth = entries.filter((e) => e.date >= first && e.date <= until);
 
+  /** A marked day is never a day off. */
+  const isOff = (username: Username, date: string): boolean =>
+    leave.has(leaveKey(username, date)) && !byKey.get(`${username}|${date}`)?.dsa;
+  const daysOffOf = (username: Username): Set<string> =>
+    new Set(
+      [...leave]
+        .filter((key) => key.startsWith(`${username}|`))
+        .map((key) => key.split('|')[1])
+        .filter((date) => isOff(username, date)),
+    );
+
   const members = MEMBERS.map(({ username, name }) => {
     const fireDates = new Set(
       entries.filter((e) => e.member === username && e.dsa === 'fire').map((e) => e.date),
     );
     const mine = inMonth.filter((e) => e.member === username);
     const todayMarked = Boolean(byKey.get(`${username}|${today}`)?.dsa);
-    const { current, longest } = streaks(fireDates, today, todayMarked);
+    const daysOff = daysOffOf(username);
+    const { current, longest } = streaks(fireDates, today, todayMarked, daysOff);
 
     const fireDays = mine.filter((e) => e.dsa === 'fire').length;
     const days = datesBetween(countFrom, until).filter(
-      (d) => d !== today || Boolean(byKey.get(`${username}|${d}`)?.dsa),
+      (d) => !daysOff.has(d) && (d !== today || Boolean(byKey.get(`${username}|${d}`)?.dsa)),
     ).length;
 
     return {
@@ -69,6 +106,10 @@ export const buildSummary = (entries: Entry[], month: string, today: string) => 
       daysCounted: days,
       consistency: days ? Math.round((fireDays / days) * 100) : 0,
       totalHours: round(mine.reduce((sum, e) => sum + (e.hours ?? 0), 0)),
+      leave: {
+        used: [...daysOff].filter((d) => d.startsWith(month)).length,
+        limit: LEAVE_PER_MONTH,
+      },
     };
   });
 
@@ -84,6 +125,33 @@ export const buildSummary = (entries: Entry[], month: string, today: string) => 
     consistency: m.consistency,
     totalHours: m.totalHours,
   }));
+
+  // From this month's entries, starting the day each member signed up. A day not marked
+  // before it ended is "missed", even if marked later.
+  const owed = MEMBERS.map(({ username }) => {
+    let clowns = 0;
+    let missed = 0;
+    const since = joined[username];
+    const from = since && since > first ? since : first;
+    for (const date of since ? datesBetween(from, until) : []) {
+      if (isOff(username, date)) continue;
+      const entry = byKey.get(`${username}|${date}`);
+      if (entry?.dsa && onTime(entry)) {
+        if (entry.dsa === 'clown') clowns += 1;
+      } else if (date < today) {
+        missed += 1;
+      }
+    }
+    const amount = clowns * PENALTY_PER_CLOWN + missed * PENALTY_PER_MISSED;
+    return { username, clowns, missed, amount };
+  });
+  const most = Math.max(...owed.map((m) => m.amount));
+  const penalty = {
+    perClown: PENALTY_PER_CLOWN,
+    perMissed: PENALTY_PER_MISSED,
+    members: owed,
+    owesMost: most ? owed.filter((m) => m.amount === most).map((m) => m.username) : [],
+  };
 
   const hoursTrend = datesBetween(first, until).map((date) => ({
     date,
@@ -118,6 +186,7 @@ export const buildSummary = (entries: Entry[], month: string, today: string) => 
     username,
     name,
     dsa: byKey.get(`${username}|${today}`)?.dsa ?? null,
+    leave: isOff(username, today),
   }));
 
   return {
@@ -131,6 +200,7 @@ export const buildSummary = (entries: Entry[], month: string, today: string) => 
     },
     members,
     leaderboard,
+    penalty,
     hoursTrend,
     topics: [...topics.values()].sort(
       (a, b) => b.total - a.total || a.topic.localeCompare(b.topic),

@@ -1,8 +1,13 @@
 import { Request, Response, NextFunction } from 'express';
 import { sendCreated, sendSuccess } from '../../core/utils/response';
 import { MEMBERS, Username } from './study-sync.members';
+import { sendNudge } from './study-sync.notifications';
+import * as push from './study-sync.push';
 import { StudySyncService } from './study-sync.service';
 import { EntriesQuery, EntryInput } from './study-sync.validation';
+import { remindTask } from './study-sync.notifications';
+import { createTask, deleteTask, listTasks, updateTask } from './study-sync.tasks';
+import { CreateTaskInput, UpdateTaskInput } from './study-sync.validation';
 
 const currentMember = (res: Response): Username => res.locals.member as Username;
 
@@ -25,6 +30,49 @@ export class StudySyncController {
     }
   }
 
+  public static async listTasks(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      sendSuccess(res, await listTasks());
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async createTask(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const task = await createTask(currentMember(res), req.body as CreateTaskInput);
+      sendCreated(res, task, 'Task added');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async updateTask(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const task = await updateTask(currentMember(res), req.params.id, req.body as UpdateTaskInput);
+      sendSuccess(res, task, 'Task saved');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async deleteTask(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      await deleteTask(currentMember(res), req.params.id);
+      sendSuccess(res, null, 'Task deleted');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async remindTask(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      sendSuccess(res, await remindTask(currentMember(res), req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  }
+
   public static me(_req: Request, res: Response): void {
     const username = currentMember(res);
     sendSuccess(
@@ -35,6 +83,41 @@ export class StudySyncController {
 
   public static members(_req: Request, res: Response): void {
     sendSuccess(res, MEMBERS);
+  }
+
+  public static async publicKey(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      sendSuccess(res, { publicKey: await push.publicKey() });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async subscribe(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      await push.subscribe(currentMember(res), req.body);
+      sendSuccess(res, null, 'Notifications on for this device');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async unsubscribe(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { endpoint } = req.body as { endpoint: string };
+      await push.unsubscribe(currentMember(res), endpoint);
+      sendSuccess(res, null, 'Notifications off for this device');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async nudge(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      sendSuccess(res, await sendNudge(currentMember(res), req.params.username));
+    } catch (error) {
+      next(error);
+    }
   }
 
   public static async listEntries(req: Request, res: Response, next: NextFunction): Promise<void> {
