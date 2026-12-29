@@ -83,11 +83,15 @@ export class StudySyncService {
     }
     // When the day was first marked, by the server's clock. $min keeps the earliest, so
     // clearing and marking again can't make a late day look on time. An entry marked before
-    // this was recorded keeps the time it was created.
+    // this was recorded (a mark but no firstMarkedAt) keeps the time it was created.
     const before = await StudyEntry.findOne({ member, date })
       .select('dsa firstMarkedAt createdAt')
       .lean();
-    const firstMarkedAt = before?.dsa ? before.createdAt : input.dsa ? new Date() : undefined;
+    let firstMarkedAt: Date | undefined;
+    if (!before?.firstMarkedAt) {
+      if (before?.dsa) firstMarkedAt = before.createdAt;
+      else if (input.dsa) firstMarkedAt = new Date();
+    }
 
     const entry = await StudyEntry.findOneAndUpdate(
       { member, date },

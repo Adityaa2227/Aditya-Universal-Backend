@@ -299,6 +299,18 @@ describe('entries', () => {
     expect(entries[0].firstMarkedAt).toEqual(createdAt);
   });
 
+  it('keeps a late mark late when the day is edited again', async () => {
+    // Topics added while the day was open, then marked after it ended.
+    const createdAt = new Date('2026-01-05T12:00:00Z');
+    entries = [{ member: 'aditya', date: '2026-01-05', dsa: null, topics: ['AI'], createdAt }];
+    await patch('aditya', '2026-01-05', { dsa: 'fire' });
+    const late = entries[0].firstMarkedAt as Date;
+    expect(late.getTime()).toBeGreaterThan(createdAt.getTime());
+
+    await patch('aditya', '2026-01-05', { hours: 2 });
+    expect(entries[0].firstMarkedAt).toEqual(late);
+  });
+
   it('allows planning topics for a future date', async () => {
     expect((await patch('aditya', '2999-01-01', { topics: ['AI'] })).status).toBe(200);
   });
