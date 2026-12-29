@@ -60,6 +60,7 @@ export interface IVapidKeys {
 /** A notification already handled. The _id is what was sent, so it can't be sent twice. */
 export interface ISentNotice {
   _id: string;
+  title?: string; // a reminder's title, so the next one differs
   createdAt: Date;
 }
 
@@ -85,7 +86,7 @@ const vapidSchema = new Schema<IVapidKeys>(
 );
 
 const noticeSchema = new Schema<ISentNotice>(
-  { _id: { type: String, required: true } },
+  { _id: { type: String, required: true }, title: { type: String } },
   { timestamps: { createdAt: true, updatedAt: false }, versionKey: false },
 );
 

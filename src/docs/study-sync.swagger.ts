@@ -133,7 +133,7 @@ export const studySyncPaths = {
           name: 'date',
           in: 'path',
           required: true,
-          description: 'YYYY-MM-DD (Asia/Kolkata)',
+          description: 'YYYY-MM-DD. The study day ends at 5 AM Asia/Kolkata.',
           schema: { type: 'string', format: 'date' },
         },
       ],

@@ -1,4 +1,7 @@
-// StudySync dates are calendar days in India, stored as "YYYY-MM-DD" strings.
+// StudySync dates are study days in India, stored as "YYYY-MM-DD" strings. The members
+// study late, so a day ends at 5 AM: 2 AM still counts as the previous date.
+
+export const DAY_STARTS_AT_HOUR = 5;
 
 const IST = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Kolkata',
@@ -7,7 +10,9 @@ const IST = new Intl.DateTimeFormat('en-CA', {
   day: '2-digit',
 });
 
-export const todayInIndia = (now = new Date()): string => IST.format(now);
+/** The study day `now` belongs to. India has no daylight saving, so a fixed shift is safe. */
+export const todayInIndia = (now = new Date()): string =>
+  IST.format(new Date(now.getTime() - DAY_STARTS_AT_HOUR * 60 * 60 * 1000));
 
 const toUtc = (date: string): Date => new Date(`${date}T00:00:00Z`);
 

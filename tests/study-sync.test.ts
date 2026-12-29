@@ -294,10 +294,16 @@ describe('entries', () => {
   });
 });
 
-describe('dates use Asia/Kolkata', () => {
-  it('rolls over at 18:30 UTC', () => {
-    expect(todayInIndia(new Date('2026-12-31T18:29:59Z'))).toBe('2026-12-31');
-    expect(todayInIndia(new Date('2026-12-31T18:30:00Z'))).toBe('2027-01-01');
+describe('study days end at 5 AM Asia/Kolkata', () => {
+  it.each([
+    ['2026-03-10T04:59:59+05:30', '2026-03-09'],
+    ['2026-03-10T05:00:00+05:30', '2026-03-10'],
+    ['2026-03-10T00:00:00+05:30', '2026-03-09'],
+    ['2026-04-01T02:00:00+05:30', '2026-03-31'],
+    ['2027-01-01T02:00:00+05:30', '2026-12-31'],
+    ['2027-01-01T05:00:00+05:30', '2027-01-01'],
+  ])('%s belongs to %s', (time, date) => {
+    expect(todayInIndia(new Date(time))).toBe(date);
   });
   it('knows real dates and month ends', () => {
     expect(isRealDate('2028-02-29')).toBe(true);

@@ -1,15 +1,21 @@
 // What gets sent, and when.
 
 import { logger } from '../../core/utils/logger';
-import { todayInIndia } from './study-sync.dates';
+import { DAY_STARTS_AT_HOUR, todayInIndia } from './study-sync.dates';
 import { MEMBERS, Username } from './study-sync.members';
-import { DsaMark, StudyEntry } from './study-sync.model';
+import { REMINDER_TEXTS, ReminderText } from './study-sync.messages';
+import { DsaMark, StudyEntry, StudySentNotice } from './study-sync.model';
 import { claimNotice, sendToMembers } from './study-sync.push';
 
-/** Reminder hours, Asia/Kolkata. */
-export const REMINDER_HOURS = [10, 15, 20, 22] as const;
-/** Nothing is sent from this hour on, however late the server woke. */
-const QUIET_FROM_HOUR = 23;
+/** Reminder hours, Asia/Kolkata, in study-day order: 1 AM belongs to the day before. */
+export const REMINDER_HOURS = [12, 17, 22, 1] as const;
+/** Nothing is sent from this hour until the first reminder, however late the server woke. */
+const QUIET_FROM_HOUR = 3;
+
+type ReminderHour = (typeof REMINDER_HOURS)[number];
+
+/** Hours since the study day began, so that 1 AM sorts after 10 PM. */
+const intoDay = (hour: number): number => (hour - DAY_STARTS_AT_HOUR + 24) % 24;
 
 const hourInIndia = (now: Date): number =>
   Number(
@@ -21,10 +27,29 @@ const hourInIndia = (now: Date): number =>
   );
 
 /** The latest reminder that is due now, or null. Earlier missed ones are skipped. */
-export const dueReminderHour = (now: Date): number | null => {
-  const hour = hourInIndia(now);
-  if (hour >= QUIET_FROM_HOUR) return null;
-  return [...REMINDER_HOURS].reverse().find((h) => h <= hour) ?? null;
+export const dueReminderHour = (now: Date): ReminderHour | null => {
+  const elapsed = intoDay(hourInIndia(now));
+  if (elapsed >= intoDay(QUIET_FROM_HOUR)) return null;
+  return [...REMINDER_HOURS].reverse().find((h) => intoDay(h) <= elapsed) ?? null;
+};
+
+/** Rotates by day and member, and never repeats the title this member got last. */
+const pickText = async (
+  id: string,
+  username: Username,
+  date: string,
+  hour: ReminderHour,
+): Promise<ReminderText> => {
+  const last = await StudySentNotice.findOne({
+    _id: { $regex: `^reminder:${username}:`, $ne: id },
+  })
+    .sort({ createdAt: -1 })
+    .lean();
+  const pool = REMINDER_TEXTS[hour];
+  const day = Date.parse(`${date}T00:00:00Z`) / 86_400_000;
+  let index = (day + MEMBERS.findIndex((m) => m.username === username)) % pool.length;
+  if (pool[index].title === last?.title) index = (index + 1) % pool.length;
+  return pool[index];
 };
 
 export const sendDueReminders = async (now = new Date()): Promise<void> => {
@@ -34,15 +59,13 @@ export const sendDueReminders = async (now = new Date()): Promise<void> => {
   const entries = await StudyEntry.find({ date }).select('member dsa').lean();
   const marked = new Set(entries.filter((e) => e.dsa).map((e) => e.member));
 
-  for (const { username, name } of MEMBERS) {
+  for (const { username } of MEMBERS) {
     if (marked.has(username)) continue;
-    if (!(await claimNotice(`reminder:${username}:${date}:${hour}`))) continue;
-    await sendToMembers([username], {
-      title: `${name}, study DSA today`,
-      body: 'Don’t forget to log it in StudySync.',
-      url: '/',
-      tag: `reminder-${date}`,
-    });
+    const id = `reminder:${username}:${date}:${hour}`;
+    if (!(await claimNotice(id))) continue;
+    const text = await pickText(id, username, date, hour);
+    await StudySentNotice.updateOne({ _id: id }, { $set: { title: text.title } });
+    await sendToMembers([username], { ...text, url: '/', tag: `reminder-${date}` });
   }
 };
 

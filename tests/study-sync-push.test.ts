@@ -18,6 +18,7 @@ import {
   notifyLogged,
   sendDueReminders,
 } from '../src/modules/study-sync/study-sync.notifications';
+import { REMINDER_TEXTS } from '../src/modules/study-sync/study-sync.messages';
 import { sendToMembers } from '../src/modules/study-sync/study-sync.push';
 
 const API = '/api/v1/study-sync';
@@ -36,6 +37,7 @@ const query = <T>(value: T) => {
 };
 
 let notices: Set<string>;
+let lastTitle: string | undefined;
 let marked: Row[];
 let send: ReturnType<typeof vi.fn>;
 let remove: ReturnType<typeof vi.fn>;
@@ -43,6 +45,12 @@ let remove: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   vi.restoreAllMocks();
   notices = new Set();
+  lastTitle = undefined;
+  vi.spyOn(StudySentNotice, 'findOne').mockImplementation((() => {
+    const q = { sort: () => q, lean: async () => (lastTitle ? { title: lastTitle } : null) };
+    return q;
+  }) as never);
+  vi.spyOn(StudySentNotice, 'updateOne').mockResolvedValue({} as never);
   marked = [];
   vi.spyOn(StudyMember, 'findOne').mockImplementation((() =>
     query({ passwordChangedAt: new Date(1) })) as never);
@@ -188,19 +196,23 @@ describe('when someone logs', () => {
 });
 
 describe('reminders', () => {
-  // 2026-03-10 at the given India time.
-  const at = (time: string) => new Date(`2026-03-10T${time}:00+05:30`);
+  // The study day of 10 March runs to 5 AM on the 11th.
+  const at = (time: string, day = 10) => new Date(`2026-03-${day}T${time}:00+05:30`);
 
   it.each([
-    ['09:59', null],
-    ['10:00', 10],
-    ['14:59', 10],
-    ['21:00', 20],
-    ['22:59', 22],
-    ['23:00', null],
-    ['00:30', null],
-  ])('at %s the due reminder is %s', (time, hour) => {
-    expect(dueReminderHour(at(time))).toBe(hour);
+    ['11:59', 10, null],
+    ['12:00', 10, 12],
+    ['16:59', 10, 12],
+    ['17:00', 10, 17],
+    ['22:00', 10, 22],
+    ['00:59', 11, 22],
+    ['01:00', 11, 1],
+    ['02:59', 11, 1],
+    ['03:00', 11, null],
+    ['04:59', 11, null],
+    ['05:00', 11, null],
+  ])('at %s on the %ith the due reminder is %s', (time, day, hour) => {
+    expect(dueReminderHour(at(time, day))).toBe(hour);
   });
 
   it('goes only to members who have not marked, once per time', async () => {
@@ -208,17 +220,35 @@ describe('reminders', () => {
       { member: 'aditya', dsa: 'clown' },
       { member: 'priyanka', dsa: null },
     ];
-    await sendDueReminders(at('15:05'));
-    await sendDueReminders(at('15:06'));
+    await sendDueReminders(at('17:05'));
+    await sendDueReminders(at('17:06'));
     expect(sentTo()).toEqual([`${ENDPOINT}-priyanka`, `${ENDPOINT}-anushka`]);
   });
 
-  it('sends only the latest missed one after waking late', async () => {
-    await sendDueReminders(at('21:30'));
+  it('counts 1 AM as the previous study day, skipping earlier missed ones', async () => {
+    await sendDueReminders(at('01:30', 11));
     expect([...notices]).toEqual([
-      'reminder:aditya:2026-03-10:20',
-      'reminder:priyanka:2026-03-10:20',
-      'reminder:anushka:2026-03-10:20',
+      'reminder:aditya:2026-03-10:1',
+      'reminder:priyanka:2026-03-10:1',
+      'reminder:anushka:2026-03-10:1',
     ]);
+    expect(StudyEntry.find).toHaveBeenCalledWith({ date: '2026-03-10' });
+  });
+
+  it('never repeats the title a member got last', async () => {
+    await sendDueReminders(at('12:00'));
+    const first = payloads()[0].title as string;
+    notices.clear();
+    send.mockClear();
+    lastTitle = first;
+    await sendDueReminders(at('12:00'));
+    expect(payloads()[0].title).not.toBe(first);
+  });
+
+  it('has about 20 different texts, each asking for the log', () => {
+    const all = Object.values(REMINDER_TEXTS).flat();
+    expect(all.length).toBeGreaterThanOrEqual(20);
+    expect(new Set(all.map((t) => t.title)).size).toBe(all.length);
+    for (const text of all) expect(text.body.toLowerCase()).toContain('log');
   });
 });
