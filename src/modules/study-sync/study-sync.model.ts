@@ -17,6 +17,7 @@ export interface IStudyEntry {
   dsa: DsaMark | null;
   topics: string[]; // extra study, never affects the DSA mark
   hours: number | null;
+  note: string | null; // free text, "what did I do today" — never affects the DSA mark either
   firstMarkedAt?: Date; // server time of the first mark; decides if the day was on time
   createdAt?: Date;
 }
@@ -38,6 +39,7 @@ const entrySchema = new Schema<IStudyEntry>(
     dsa: { type: String, enum: [...DSA_MARKS, null], default: null },
     topics: { type: [String], default: [] },
     hours: { type: Number, min: 0, max: 24, default: null },
+    note: { type: String, maxlength: 1000, default: null },
     // No default: $min must be able to set it, and a stored null would sort before any date.
     firstMarkedAt: { type: Date },
   },
@@ -121,8 +123,9 @@ export interface IVapidKeys {
 /** A notification already handled. The _id is what was sent, so it can't be sent twice. */
 export interface ISentNotice {
   _id: string;
-  title?: string; // a reminder's title, so the next one differs
+  title?: string; // a reminder's title (or a "Send notification" pick/topic), so the next one differs
   at?: Date; // when a nudge was last sent, for its cooldown
+  history?: { title: string; body: string }[]; // last few "Send notification" texts sent to one recipient, for anti-repeat
   createdAt: Date;
 }
 
@@ -148,7 +151,12 @@ const vapidSchema = new Schema<IVapidKeys>(
 );
 
 const noticeSchema = new Schema<ISentNotice>(
-  { _id: { type: String, required: true }, title: { type: String }, at: { type: Date } },
+  {
+    _id: { type: String, required: true },
+    title: { type: String },
+    at: { type: Date },
+    history: { type: [{ title: String, body: String }], default: undefined },
+  },
   { timestamps: { createdAt: true, updatedAt: false }, versionKey: false },
 );
 

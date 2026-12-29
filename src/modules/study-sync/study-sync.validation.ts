@@ -86,16 +86,20 @@ export const entryInputSchema = z
     dsa: z.enum(DSA_MARKS).nullable().optional(),
     topics: z.array(z.string().trim().min(1, 'A topic can’t be empty').max(80)).max(20).optional(),
     hours: z.number().min(0).max(24).nullable().optional(),
+    // Line breaks are kept (only the whole string's leading/trailing whitespace is trimmed).
+    note: z.string().trim().max(1000).nullable().optional(),
     leave: z.boolean().optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
     const fail = (message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, message });
     if (Object.values(v).every((value) => value === undefined)) {
-      fail('Send dsa, topics, hours or leave');
+      fail('Send dsa, topics, hours, note or leave');
     }
     if (v.leave && v.dsa) fail('A day off can’t also have a 🔥 or 🤡');
   });
+
+export const refineNoteSchema = z.object({ text: z.string().trim().min(1).max(1000) }).strict();
 
 const title = z.string().trim().min(1, 'Give the task a title').max(120);
 const dueTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time as HH:mm');
@@ -140,3 +144,4 @@ export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
 export type EntryInput = z.infer<typeof entryInputSchema>;
 export type EntriesQuery = z.infer<typeof entriesQuerySchema>;
 export type NotifyInput = z.infer<typeof notifySchema>;
+export type RefineNoteInput = z.infer<typeof refineNoteSchema>;

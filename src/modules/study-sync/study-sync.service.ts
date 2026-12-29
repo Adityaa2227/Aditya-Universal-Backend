@@ -10,7 +10,7 @@ import { notifyLogged } from './study-sync.notifications';
 import { buildSummary } from './study-sync.stats';
 import { EntriesQuery, EntryInput } from './study-sync.validation';
 
-const ENTRY_FIELDS = '-_id member date dsa topics hours updatedAt';
+const ENTRY_FIELDS = '-_id member date dsa topics hours note updatedAt';
 const MAX_RANGE_DAYS = 366;
 
 /** Adds `leave` to an entry. A marked day is never a day off. */

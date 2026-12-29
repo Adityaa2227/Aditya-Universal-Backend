@@ -3,9 +3,10 @@ import { sendCreated, sendSuccess } from '../../core/utils/response';
 import { MEMBERS, Username } from './study-sync.members';
 import { sendNudge } from './study-sync.notifications';
 import { sendNotify } from './study-sync.notify';
+import { refineNote } from './study-sync.notes';
 import * as push from './study-sync.push';
 import { StudySyncService } from './study-sync.service';
-import { EntriesQuery, EntryInput, NotifyInput } from './study-sync.validation';
+import { EntriesQuery, EntryInput, NotifyInput, RefineNoteInput } from './study-sync.validation';
 import { remindTask } from './study-sync.notifications';
 import { createTask, deleteTask, listTasks, updateTask } from './study-sync.tasks';
 import { CreateTaskInput, UpdateTaskInput } from './study-sync.validation';
@@ -125,6 +126,15 @@ export class StudySyncController {
     try {
       const { to, context } = req.body as NotifyInput;
       sendSuccess(res, await sendNotify(currentMember(res), to, context ?? null));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async refineNote(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { text } = req.body as RefineNoteInput;
+      sendSuccess(res, { refined: await refineNote(currentMember(res), text) });
     } catch (error) {
       next(error);
     }
