@@ -167,3 +167,13 @@ export const ROAST_TEXTS: NotificationText[] = [
   },
   { title: 'Comeback ka time hai 🎬', body: 'Kal flop, aaj hit. DSA kholo aur log karo.' },
 ];
+
+/** One member nudging another. `{name}` is the sender. */
+export const NUDGE_TEXTS: NotificationText[] = [
+  { title: 'Oye, DSA kiya? 👀', body: '{name} ka sawaal hai. Jawab log karke do!' },
+  { title: 'Knock knock 🚪', body: '{name} hai darwaze pe. DSA kholo aur log karo.' },
+  { title: 'Attendance check ✋', body: '{name} ne yaad kiya. Ek question solve karo, phir log.' },
+  { title: 'Ping! Padhai time 📚', body: '{name} ki taraf se reminder: DSA karo aur log karo.' },
+  { title: 'Order: 1 DSA question 🛵', body: '{name} ne bheja hai. Deliver karke log karo.' },
+  { title: 'Kahan ho? 🔍', body: '{name} ko tumhare 🔥 ka intezaar hai. Padho aur log karo.' },
+];

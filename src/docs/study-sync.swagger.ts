@@ -198,7 +198,7 @@ export const studySyncPaths = {
   },
   [`${BASE}/nudge/{username}`]: {
     post: secured({
-      summary: 'Send "Oye, DSA kiya?" to another member (once an hour per pair)',
+      summary: 'Send "Oye, DSA kiya?" to another member (up to 4 an hour per pair)',
       parameters: [
         {
           name: 'username',
@@ -211,7 +211,7 @@ export const studySyncPaths = {
         200: ok('sent is false when no device could be reached', { sent: true }),
         400: error('You can’t nudge yourself'),
         404: error('No such member'),
-        429: error('Already nudged this member in the last hour'),
+        429: error('Already sent this member 4 nudges in the last hour'),
       },
     }),
   },

@@ -289,6 +289,11 @@ describe('nudge', () => {
     }) as never);
   });
 
+  beforeEach(() => {
+    vi.spyOn(StudySentNotice, 'find').mockImplementation((() =>
+      query([{ at: new Date(Date.now() - 45 * 60 * 1000) }])) as never);
+  });
+
   const nudge = (to: string) =>
     request(app)
       .post(`${API}/nudge/${to}`)
@@ -298,24 +303,37 @@ describe('nudge', () => {
     expect((await request(app).post(`${API}/nudge/aditya`)).status).toBe(401);
   });
 
-  it('reaches the friend with the sender’s name, once an hour', async () => {
-    const res = await nudge('aditya');
-    expect(res.body.data).toEqual({ sent: true });
-    expect(sentTo()).toEqual([`${ENDPOINT}-aditya`]);
-    expect(payloads()[0]).toMatchObject({
-      title: 'Oye, DSA kiya? 👀',
-      body: 'Priyanka ka sawaal hai. Jawab log karke do!',
-    });
-    expect((await nudge('aditya')).status).toBe(429);
+  it('allows four an hour, each with its own text and tag', async () => {
+    for (let i = 0; i < 4; i += 1) {
+      expect((await nudge('aditya')).body.data).toEqual({ sent: true });
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    const fifth = await nudge('aditya');
+    expect(fifth.status).toBe(429);
+    expect(fifth.body.error.message).toBe(
+      'You can nudge Aditya 4 times an hour. Try again in about 15 minutes.',
+    );
+    expect(send).toHaveBeenCalledTimes(4);
+    for (const key of ['title', 'body', 'tag']) {
+      expect(new Set(payloads().map((p) => p[key])).size).toBe(4);
+    }
+    for (const payload of payloads()) expect(payload.body).toContain('Priyanka');
+    // Another friend has their own allowance.
     expect((await nudge('anushka')).status).toBe(200);
   });
 
-  it('keeps the hour free when nothing was delivered', async () => {
+  it('can’t be slipped past by requests arriving together', async () => {
+    const results = await Promise.all(Array.from({ length: 6 }, () => nudge('aditya')));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 200, 200, 200, 429, 429]);
+  });
+
+  it('does not count a nudge that reached no device', async () => {
     send.mockRejectedValueOnce(Object.assign(new Error('busy'), { statusCode: 500 }) as never);
     expect((await nudge('aditya')).body.data).toEqual({ sent: false });
     vi.spyOn(StudyPushSubscription, 'find').mockImplementationOnce((() => query([])) as never);
     expect((await nudge('aditya')).body.data).toEqual({ sent: false });
     expect((await nudge('aditya')).body.data).toEqual({ sent: true });
+    expect(cooldowns.size).toBe(1);
   });
 
   it('refuses yourself and unknown names', async () => {

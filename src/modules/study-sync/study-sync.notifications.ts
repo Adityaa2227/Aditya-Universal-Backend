@@ -9,6 +9,7 @@ import {
   FRIEND_LOGGED_TEXTS,
   LAST_ONE_TEXT,
   NotificationText,
+  NUDGE_TEXTS,
   REMINDER_HOURS,
   REMINDER_TEXTS,
   ReminderHour,
@@ -129,35 +130,63 @@ export const notifyLogged = async (
   );
 };
 
-const NUDGE_COOLDOWN_MS = 60 * 60 * 1000;
+const NUDGES_PER_WINDOW = 4;
+const NUDGE_WINDOW_MS = 60 * 60 * 1000;
 
-/** "Oye, DSA kiya?" from one member to another, at most once an hour for that pair. */
+/**
+ * Takes one of the pair's slots. Each slot reopens a window after its last use, so no window
+ * holds more than NUDGES_PER_WINDOW, and two requests at once can't take the same one.
+ */
+const claimNudge = async (pair: string, now: Date) => {
+  for (let slot = 0; slot < NUDGES_PER_WINDOW; slot += 1) {
+    const release = await claimCooldown(`${pair}:${slot}`, NUDGE_WINDOW_MS, now);
+    if (release) return { slot, release };
+  }
+  return null;
+};
+
+const minutesUntilNudge = async (pair: string, now: Date): Promise<number> => {
+  const ids = Array.from({ length: NUDGES_PER_WINDOW }, (_, slot) => `${pair}:${slot}`);
+  const used = await StudySentNotice.find({ _id: { $in: ids } }).lean();
+  const oldest = Math.min(...used.map((n) => n.at?.getTime() ?? now.getTime()), now.getTime());
+  return Math.max(1, Math.ceil((oldest + NUDGE_WINDOW_MS - now.getTime()) / 60_000));
+};
+
+/** A nudge from one member to another, a few times an hour at most. */
 export const sendNudge = async (from: Username, to: string): Promise<{ sent: boolean }> => {
   const target = MEMBERS.find((m) => m.username === to.toLowerCase());
   if (!target) throw AppError.notFound('No such member');
   if (target.username === from) throw AppError.badRequest('You can’t nudge yourself');
 
-  const release = await claimCooldown(`nudge:${from}:${target.username}`, NUDGE_COOLDOWN_MS);
-  if (!release) {
+  const now = new Date();
+  const pair = `nudge:${from}:${target.username}`;
+  const claim = await claimNudge(pair, now);
+  if (!claim) {
+    const minutes = await minutesUntilNudge(pair, now);
     throw new AppError(
-      `You already nudged ${target.name}. Try again in an hour.`,
+      `You can nudge ${target.name} ${NUDGES_PER_WINDOW} times an hour. ` +
+        `Try again in about ${minutes} minute${minutes === 1 ? '' : 's'}.`,
       429,
       'RATE_LIMIT_EXCEEDED',
     );
   }
 
   const sender = MEMBERS.find((m) => m.username === from)?.name ?? from;
+  // Different slots give different lines, so nudges within an hour don't read the same.
+  const day = Math.floor(now.getTime() / 86_400_000);
+  const text = NUDGE_TEXTS[(day + claim.slot) % NUDGE_TEXTS.length];
   let delivered = 0;
   try {
     delivered = await sendToMembers([target.username], {
-      title: 'Oye, DSA kiya? 👀',
-      body: `${sender} ka sawaal hai. Jawab log karke do!`,
+      title: text.title,
+      body: text.body.replace('{name}', sender),
       url: '/',
-      tag: `nudge-${from}`,
+      // A tag of its own, so one nudge doesn't silently replace another.
+      tag: `nudge-${from}-${now.getTime()}`,
     });
   } finally {
-    // A nudge that reached no device doesn't use up the hour.
-    if (!delivered) await release();
+    // A nudge that reached no device doesn't count.
+    if (!delivered) await claim.release();
   }
   return { sent: delivered > 0 };
 };
