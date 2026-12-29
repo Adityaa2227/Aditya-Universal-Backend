@@ -1,4 +1,6 @@
-﻿export const swaggerDocument = {
+﻿import { studySyncPaths } from './study-sync.swagger';
+
+export const swaggerDocument = {
   openapi: '3.0.3',
   info: {
     title: 'Aditya Universal Backend API',
@@ -32,8 +34,15 @@
       name: 'Form Filler',
       description: 'AI-powered auto-fill for Google Forms, Microsoft Forms & ATS job applications',
     },
+    {
+      name: 'StudySync',
+      description: 'DSA study tracker for three members. Log in first, then use Authorize.',
+    },
   ],
   components: {
+    securitySchemes: {
+      studySyncAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+    },
     schemas: {
       HealthResponse: {
         type: 'object',
@@ -204,6 +213,7 @@
     },
   },
   paths: {
+    ...studySyncPaths,
     '/health': {
       get: {
         tags: ['Health'],

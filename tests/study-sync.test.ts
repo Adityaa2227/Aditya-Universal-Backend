@@ -1,0 +1,308 @@
+// StudySync tests. No database: the two models are replaced with an in-memory store,
+// and vitest.config.ts points MongoDB at an unreachable address anyway.
+
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import request from 'supertest';
+import jwt from 'jsonwebtoken';
+import bcrypt from 'bcryptjs';
+import { app } from '../src/app';
+import { env } from '../src/config/env';
+import { todayInIndia, isRealDate, monthRange } from '../src/modules/study-sync/study-sync.dates';
+import { StudyEntry, StudyMember } from '../src/modules/study-sync/study-sync.model';
+import { buildSummary, streaks } from '../src/modules/study-sync/study-sync.stats';
+
+const API = '/api/v1/study-sync';
+const CHANGED = new Date('2026-01-01T00:00:00Z');
+const PASSWORD = 'test-only-password';
+
+type Row = Record<string, unknown>;
+let entries: Row[] = [];
+let passwordHash = '';
+
+/** The parts of a Mongoose query the service chains. */
+const query = <T>(value: T) => {
+  const q = { select: () => q, sort: () => q, lean: async () => value };
+  return q as never;
+};
+
+beforeAll(async () => {
+  passwordHash = await bcrypt.hash(PASSWORD, 4);
+});
+
+beforeEach(() => {
+  entries = [];
+  vi.restoreAllMocks();
+  vi.spyOn(StudyMember, 'createIndexes').mockResolvedValue(undefined as never);
+  vi.spyOn(StudyEntry, 'createIndexes').mockResolvedValue(undefined as never);
+  vi.spyOn(StudyMember, 'findOne').mockImplementation(((filter: Row) =>
+    query({ username: filter.username, passwordHash, passwordChangedAt: CHANGED })) as never);
+  vi.spyOn(StudyEntry, 'find').mockImplementation((() => query(entries)) as never);
+  vi.spyOn(StudyEntry, 'findOneAndUpdate').mockImplementation(((
+    filter: Row,
+    update: { $set: Row },
+  ) => {
+    let row = entries.find((e) => e.member === filter.member && e.date === filter.date);
+    if (!row) {
+      row = { ...filter, dsa: null, topics: [], hours: null };
+      entries.push(row);
+    }
+    Object.assign(row, update.$set);
+    return query(row);
+  }) as never);
+});
+
+afterAll(() => vi.restoreAllMocks());
+
+const login = async (username: string): Promise<string> => {
+  const res = await request(app).post(`${API}/auth/login`).send({ username, password: PASSWORD });
+  return res.body.data.token as string;
+};
+
+const bearer = (token: string): [string, string] => ['Authorization', `Bearer ${token}`];
+
+const patch = async (username: string, date: string, body: object) =>
+  request(app)
+    .patch(`${API}/entries/${date}`)
+    .set(...bearer(await login(username)))
+    .send(body);
+
+const entry = (
+  member: 'aditya' | 'priyanka' | 'ansh',
+  date: string,
+  dsa: 'fire' | 'clown' | null,
+  hours: number | null = null,
+  topics: string[] = [],
+) => ({ member, date, dsa, hours, topics });
+
+describe('indexes', () => {
+  it('declares one unique entry per member per date', () => {
+    expect(StudyEntry.schema.indexes()).toContainEqual([
+      { member: 1, date: 1 },
+      expect.objectContaining({ unique: true }),
+    ]);
+    expect(StudyMember.schema.indexes()).toContainEqual([
+      { username: 1 },
+      expect.objectContaining({ unique: true }),
+    ]);
+  });
+
+  // Order matters: this is the first write of the run, before the indexes are cached.
+  it('creates them before the first write, and retries if that fails', async () => {
+    const create = vi
+      .spyOn(StudyEntry, 'createIndexes')
+      .mockRejectedValueOnce(new Error('index build failed') as never)
+      .mockResolvedValue(undefined as never);
+
+    expect((await patch('aditya', '2026-01-05', { dsa: 'fire' })).status).toBe(500);
+    expect(StudyEntry.findOneAndUpdate).not.toHaveBeenCalled();
+
+    expect((await patch('aditya', '2026-01-05', { dsa: 'fire' })).status).toBe(200);
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('login and access', () => {
+  it('logs a member in, ignoring the username’s case', async () => {
+    const res = await request(app)
+      .post(`${API}/auth/login`)
+      .send({ username: ' Priyanka ', password: PASSWORD });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ username: 'priyanka', name: 'Priyanka' });
+    const me = await request(app)
+      .get(`${API}/auth/me`)
+      .set(...bearer(res.body.data.token));
+    expect(me.body.data).toEqual({ username: 'priyanka', name: 'Priyanka' });
+  });
+
+  it('rejects a wrong password', async () => {
+    const res = await request(app)
+      .post(`${API}/auth/login`)
+      .send({ username: 'ansh', password: 'nope' });
+    expect(res.status).toBe(401);
+  });
+
+  it('has no sign-up route', async () => {
+    const res = await request(app)
+      .post(`${API}/auth/register`)
+      .send({ username: 'x', password: 'y' });
+    expect(res.status).toBe(401);
+  });
+
+  it.each([
+    ['get', '/auth/me'],
+    ['get', '/members'],
+    ['get', '/entries'],
+    ['patch', '/entries/2026-01-05'],
+    ['get', '/month'],
+    ['get', '/summary'],
+  ] as const)('%s %s without a token -> 401', async (method, path) => {
+    expect((await request(app)[method](API + path)).status).toBe(401);
+  });
+
+  it('rejects tokens that were not issued by this module', async () => {
+    const pv = CHANGED.getTime();
+    const forged = [
+      jwt.sign({ pv }, 'wrong-secret', { subject: 'aditya', audience: 'study-sync' }),
+      jwt.sign({ pv }, 'study-test-secret', { subject: 'aditya' }), // no audience
+      jwt.sign({ pv }, 'study-test-secret', { subject: 'mallory', audience: 'study-sync' }),
+      jwt.sign({ pv: pv - 1 }, 'study-test-secret', {
+        subject: 'aditya',
+        audience: 'study-sync',
+      }), // issued before a password change
+    ];
+    for (const token of forged) {
+      const res = await request(app)
+        .get(`${API}/entries`)
+        .set(...bearer(token));
+      expect(res.status).toBe(401);
+    }
+  });
+
+  it('answers 503 for this module only when the secret is missing', async () => {
+    const secret = env.STUDYSYNC_JWT_SECRET;
+    env.STUDYSYNC_JWT_SECRET = '';
+    try {
+      const res = await request(app).post(`${API}/auth/login`).send({});
+      expect(res.status).toBe(503);
+      expect(res.body.error.code).toBe('SERVICE_UNAVAILABLE');
+      expect((await request(app).get('/api/v1/form-filler/providers')).status).toBe(200);
+      expect((await request(app).get('/api/v1/portfolio/contact')).status).toBe(401);
+    } finally {
+      env.STUDYSYNC_JWT_SECRET = secret;
+    }
+  });
+});
+
+describe('entries', () => {
+  it('changes only the caller’s own entry', async () => {
+    await patch('aditya', '2026-01-05', { dsa: 'fire' });
+    await patch('ansh', '2026-01-05', { dsa: 'clown' });
+    expect(entries.map((e) => [e.member, e.dsa])).toEqual([
+      ['aditya', 'fire'],
+      ['ansh', 'clown'],
+    ]);
+  });
+
+  it('refuses a body that names a member', async () => {
+    const res = await patch('ansh', '2026-01-05', { member: 'aditya', dsa: 'clown' });
+    expect(res.status).toBe(400);
+    expect(entries).toHaveLength(0);
+  });
+
+  it('adding topics or hours leaves the DSA mark alone', async () => {
+    await patch('aditya', '2026-01-05', { dsa: 'fire' });
+    const res = await patch('aditya', '2026-01-05', { topics: ['System design'], hours: 3 });
+    expect(res.body.data).toMatchObject({ dsa: 'fire', topics: ['System design'], hours: 3 });
+  });
+
+  it.each([
+    ['2026-02-30', { dsa: 'fire' }],
+    ['2026-1-5', { dsa: 'fire' }],
+    ['2026-01-05', {}],
+    ['2026-01-05', { dsa: 'ok' }],
+    ['2026-01-05', { hours: 25 }],
+    ['2026-01-05', { topics: [''] }],
+    ['2999-01-01', { dsa: 'fire' }],
+    ['2999-01-01', { hours: 1 }],
+  ])('rejects %s %o', async (date, body) => {
+    expect((await patch('aditya', date, body)).status).toBe(400);
+  });
+
+  it('allows planning topics for a future date', async () => {
+    expect((await patch('aditya', '2999-01-01', { topics: ['AI'] })).status).toBe(200);
+  });
+
+  it('limits and orders the date range', async () => {
+    const token = await login('aditya');
+    for (const q of ['from=2026-02-01&to=2026-01-01', 'from=2020-01-01&to=2026-01-01']) {
+      const res = await request(app)
+        .get(`${API}/entries?${q}`)
+        .set(...bearer(token));
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it('month view lists every day with all three members', async () => {
+    entries = [entry('ansh', '2028-02-29', 'fire')];
+    const res = await request(app)
+      .get(`${API}/month?month=2028-02`)
+      .set(...bearer(await login('aditya')));
+    expect(res.body.data.days).toHaveLength(29);
+    expect(res.body.data.days[28].entries).toMatchObject({
+      aditya: null,
+      priyanka: null,
+      ansh: { dsa: 'fire' },
+    });
+  });
+});
+
+describe('dates use Asia/Kolkata', () => {
+  it('rolls over at 18:30 UTC', () => {
+    expect(todayInIndia(new Date('2026-12-31T18:29:59Z'))).toBe('2026-12-31');
+    expect(todayInIndia(new Date('2026-12-31T18:30:00Z'))).toBe('2027-01-01');
+  });
+  it('knows real dates and month ends', () => {
+    expect(isRealDate('2028-02-29')).toBe(true);
+    expect(isRealDate('2026-02-29')).toBe(false);
+    expect(monthRange('2026-12')).toEqual({ first: '2026-12-01', last: '2026-12-31' });
+  });
+});
+
+describe('summary', () => {
+  it('keeps a streak while today is unmarked, and ends it on a clown', () => {
+    const fire = new Set(['2026-01-01', '2026-01-02', '2026-01-03', '2026-01-08', '2026-01-09']);
+    expect(streaks(fire, '2026-01-10', false)).toEqual({ current: 2, longest: 3 });
+    expect(streaks(fire, '2026-01-10', true)).toEqual({ current: 0, longest: 3 });
+    expect(streaks(fire, '2026-01-11', false)).toEqual({ current: 0, longest: 3 });
+  });
+
+  const data = [
+    entry('aditya', '2026-01-31', 'fire'),
+    entry('aditya', '2026-02-01', 'fire', 2, ['SQL', 'sql']),
+    entry('aditya', '2026-02-02', 'fire', 1.5),
+    entry('priyanka', '2026-02-01', 'fire', 4, ['sql', 'AI']),
+    entry('priyanka', '2026-02-02', 'clown', null, ['AI']),
+    entry('ansh', '2026-02-01', null, 5, ['AI']),
+  ];
+  const summary = buildSummary(data, '2026-02', '2026-02-02');
+
+  it('counts x of 3 done today', () => {
+    expect(summary.today).toMatchObject({ done: 1, marked: 2, total: 3 });
+  });
+
+  it('carries streaks across months and counts fire days only', () => {
+    const [aditya, priyanka, ansh] = summary.members;
+    expect(aditya).toMatchObject({ currentStreak: 3, fireDays: 2, consistency: 100 });
+    expect(priyanka).toMatchObject({ currentStreak: 0, fireDays: 1, consistency: 50 });
+    // Ansh hasn't marked today, so only yesterday counts against them.
+    expect(ansh).toMatchObject({ currentStreak: 0, daysCounted: 1, consistency: 0 });
+  });
+
+  it('ranks by fire days, then hours', () => {
+    expect(summary.leaderboard.map((m) => [m.rank, m.username])).toEqual([
+      [1, 'aditya'],
+      [2, 'priyanka'],
+      [3, 'ansh'],
+    ]);
+  });
+
+  it('shares a rank on a full tie', () => {
+    const empty = buildSummary([], '2026-02', '2026-02-02');
+    expect(empty.leaderboard.map((m) => m.rank)).toEqual([1, 1, 1]);
+    expect(empty.members[0].consistency).toBe(0);
+  });
+
+  it('builds the hours trend up to today', () => {
+    expect(summary.hoursTrend).toEqual([
+      { date: '2026-02-01', aditya: 2, priyanka: 4, ansh: 5 },
+      { date: '2026-02-02', aditya: 1.5, priyanka: null, ansh: null },
+    ]);
+  });
+
+  it('groups topics regardless of case, once per person per day', () => {
+    expect(summary.topics).toEqual([
+      { topic: 'AI', total: 3, byMember: { aditya: 0, priyanka: 2, ansh: 1 } },
+      { topic: 'SQL', total: 2, byMember: { aditya: 1, priyanka: 1, ansh: 0 } },
+    ]);
+  });
+});

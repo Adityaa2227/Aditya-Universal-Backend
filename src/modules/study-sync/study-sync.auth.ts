@@ -1,0 +1,58 @@
+import { Request, Response, NextFunction } from 'express';
+import jwt from 'jsonwebtoken';
+import { env } from '../../config/env';
+import { AppError } from '../../core/errors/AppError';
+import { Username, USERNAMES } from './study-sync.members';
+import { StudyMember } from './study-sync.model';
+
+const ALGORITHM = 'HS256' as const;
+// Keeps a token from another module out, even if the secrets were set to the same value.
+const AUDIENCE = 'study-sync';
+
+/** Without its secret the module stays off instead of breaking the backend. */
+export const isStudySyncConfigured = (): boolean => Boolean(env.STUDYSYNC_JWT_SECRET);
+
+/** `pv` = when the password was last changed, so a new password logs out old sessions. */
+export const signMemberToken = (username: Username, passwordChangedAt: Date): string =>
+  jwt.sign({ pv: passwordChangedAt.getTime() }, env.STUDYSYNC_JWT_SECRET as string, {
+    algorithm: ALGORITHM,
+    audience: AUDIENCE,
+    subject: username,
+    expiresIn: '30d',
+  });
+
+/** Requires "Authorization: Bearer <token>". The username is stored on res.locals.member. */
+export const requireMember = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const header = req.headers.authorization;
+    if (!header?.startsWith('Bearer ')) {
+      throw AppError.unauthorized('Log in to StudySync to do this.');
+    }
+    const expired = AppError.unauthorized('Your session expired. Log in again.');
+
+    let payload: jwt.JwtPayload | string;
+    try {
+      payload = jwt.verify(header.slice(7), env.STUDYSYNC_JWT_SECRET as string, {
+        algorithms: [ALGORITHM],
+        audience: AUDIENCE,
+      });
+    } catch {
+      throw expired;
+    }
+
+    const username = typeof payload === 'object' ? USERNAMES.find((u) => u === payload.sub) : null;
+    if (!username) throw expired;
+    const member = await StudyMember.findOne({ username }).select('passwordChangedAt').lean();
+    const issuedFor = typeof payload === 'object' ? Number(payload.pv) || 0 : 0;
+    if (!member || issuedFor < new Date(member.passwordChangedAt).getTime()) throw expired;
+
+    res.locals.member = username;
+    next();
+  } catch (err) {
+    next(err);
+  }
+};

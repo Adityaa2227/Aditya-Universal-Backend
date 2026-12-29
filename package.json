@@ -13,6 +13,7 @@
     "format": "prettier --write \"src/**/*.ts\"",
     "format:check": "prettier --check \"src/**/*.ts\"",
     "generate:module": "tsx scripts/generate-module.ts",
+    "studysync:create-users": "tsx scripts/create-study-sync-users.ts",
     "test": "vitest run"
   },
   "keywords": [

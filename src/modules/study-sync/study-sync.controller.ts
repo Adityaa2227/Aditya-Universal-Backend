@@ -1,0 +1,67 @@
+import { Request, Response, NextFunction } from 'express';
+import { sendSuccess } from '../../core/utils/response';
+import { MEMBERS, Username } from './study-sync.members';
+import { StudySyncService } from './study-sync.service';
+import { EntriesQuery, EntryInput } from './study-sync.validation';
+
+const currentMember = (res: Response): Username => res.locals.member as Username;
+
+export class StudySyncController {
+  public static async login(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { username, password } = req.body as { username: string; password: string };
+      sendSuccess(res, await StudySyncService.login(username, password), 'Logged in');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static me(_req: Request, res: Response): void {
+    const username = currentMember(res);
+    sendSuccess(
+      res,
+      MEMBERS.find((m) => m.username === username),
+    );
+  }
+
+  public static members(_req: Request, res: Response): void {
+    sendSuccess(res, MEMBERS);
+  }
+
+  public static async listEntries(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      sendSuccess(res, await StudySyncService.listEntries(req.query as EntriesQuery));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async saveEntry(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const entry = await StudySyncService.saveEntry(
+        currentMember(res),
+        req.params.date,
+        req.body as EntryInput,
+      );
+      sendSuccess(res, entry, 'Entry saved');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async month(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      sendSuccess(res, await StudySyncService.month(req.query.month as string | undefined));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async summary(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      sendSuccess(res, await StudySyncService.summary(req.query.month as string | undefined));
+    } catch (error) {
+      next(error);
+    }
+  }
+}
